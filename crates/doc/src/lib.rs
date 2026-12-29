@@ -1168,7 +1168,7 @@ fn element_bounds(doc: &Document, el: &Element, xf: &Affine, depth: usize, work:
                 if matches!(layer.kind, LayerKind::Guide | LayerKind::Folder | LayerKind::Camera) {
                     continue;
                 }
-                if let Some(kf) = layer.keyframes.first() {
+                if let Some(kf) = layer.first_artwork() {
                     for child in &kf.elements {
                         let m = xf.mul(&child.transform);
                         r = r.union(&element_bounds(doc, child, &m, depth + 1, work));
@@ -1573,6 +1573,11 @@ fn default_layer_color() -> Rgba {
 }
 
 impl Layer {
+    /// The first keyframe that isn't blank.
+    pub fn first_artwork(&self) -> Option<&Keyframe> {
+        self.keyframes.iter().map(|k| &**k).find(|k| !k.elements.is_empty())
+    }
+
     pub fn new(id: LayerId, name: impl Into<String>) -> Self {
         Layer {
             id,

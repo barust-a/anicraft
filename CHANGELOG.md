@@ -24,6 +24,8 @@
   link now writes the file the link points at, instead of replacing the link with a regular file
   and leaving its target unchanged. A save that fails partway also removes its temporary file
   instead of leaving it beside the document.
+* **Moving the first keyframe leaves a blank one on frame 1** (#1105). Dragging the keyframe on
+  frame 1 to the right left empty cells before it, with no keyframe to draw on.
 * **Help and guide corrections.** `anicraft-cli run --help` now says that a bare script array is
   not rolled back when a step fails (earlier exports stay), while a saved command leaves the
   document unchanged; the guide names Slovak and Brazilian Portuguese as the interface languages

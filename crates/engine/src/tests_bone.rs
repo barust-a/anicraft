@@ -272,3 +272,28 @@ fn posing_a_bone_in_a_duplicated_scene_moves_the_copy_as_in_the_original() {
     assert_eq!(copy.len(), original.len());
     assert!(copy.iter().zip(&original).all(|(a, b)| (*a - *b).length() < 1e-3), "{copy:?} {original:?}");
 }
+
+/// #1105: an armature whose first pose was moved off frame 1 starts with a blank keyframe, which
+/// holds no pose: a new member doesn't show there, and the last bone's removal keeps the artwork.
+#[test]
+fn a_blank_first_keyframe_of_an_armature_holds_no_pose() {
+    let moved_to_frame_6 = || {
+        let (mut s, b1, b2) = rigged();
+        run(&mut s, "timeline.move_keyframes", json!({"from": 0, "to": 0, "by": 5}));
+        (s, b1, b2)
+    };
+    let (mut s, _, _) = moved_to_frame_6();
+    s.set_frame(5);
+    let rig = s.layer;
+    run(&mut s, "bone.add", json!({"from": HAND, "to": SHAPE, "tail": [100, 250]}));
+    let members = |frame: u32| evaluate_layer_elements(s.timeline().layer(rig).unwrap(), frame).map_or(0, |(_, e)| e.len());
+    assert_eq!((members(0), members(5)), (0, 4), "the new member joins the poses only");
+
+    for frame in [0, 5, 12] {
+        let (mut s, b1, _) = moved_to_frame_6();
+        s.set_frame(frame);
+        run(&mut s, "bone.remove", json!({"bone": b1}));
+        let shown = |frame: u32| s.timeline().layers.iter().filter_map(|l| evaluate_layer_elements(l, frame)).flat_map(|(_, e)| e.to_vec()).filter(|e| [ROOT, ARM, HAND].contains(&e.id.0)).count();
+        assert_eq!((shown(0), shown(5)), (0, 3), "removed at frame {}: the artwork stays where it was", frame + 1);
+    }
+}
