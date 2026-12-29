@@ -334,7 +334,7 @@ fn settle(app: &mut App) {
         crate::stage::commit_text(app);
     }
     if app.pen.is_some() {
-        crate::pathtools::commit_pen(app, false);
+        crate::pathtools::leave_pen(app);
     }
     crate::audio_keys::cancel(app);
     if app.s.in_gesture() {

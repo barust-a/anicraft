@@ -451,10 +451,15 @@ pub fn pen_input(app: &mut App, ui: &egui::Ui, resp: &egui::Response, xf: Xf, po
 }
 
 /// Finishes the Pen path as a shape (one undo step), or as more of the path it continues.
-/// Fewer than two knots are dropped.
+/// Fewer than two knots are dropped; a path with no colour to show in stays in hand.
 pub fn commit_pen(app: &mut App, closed: bool) {
     let Some(pen) = app.pen.take() else { return };
     if pen.knots.len() < 2 {
+        return;
+    }
+    if pen.extends.is_none() && !crate::tool_colour::pen_path_shows(app, closed) {
+        app.status_err(crate::tool_colour::pen_kept_text());
+        app.pen = Some(pen);
         return;
     }
     match pen.extends {
@@ -465,6 +470,14 @@ pub fn commit_pen(app: &mut App, closed: bool) {
         None => {
             app.draw("draw.path", json!({"d": pen.to_svg(closed)}));
         }
+    }
+}
+
+/// Leaves the Pen path as it is: finished, or dropped when it has no colour to show in.
+pub fn leave_pen(app: &mut App) {
+    commit_pen(app, false);
+    if app.pen.take().is_some() {
+        app.status_err(crate::tool_colour::no_stroke_text());
     }
 }
 
@@ -1092,8 +1105,11 @@ fn draw_raw(app: &App, painter: &egui::Painter, xf: Xf) {
 pub fn consume_keys(app: &mut App, ctx: &egui::Context) {
     let take = |k: Key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, k));
     if app.pen.is_some() {
-        if take(Key::Enter) || take(Key::Escape) {
+        if take(Key::Enter) {
             commit_pen(app, false);
+        }
+        if take(Key::Escape) {
+            leave_pen(app);
         }
         if (take(Key::Backspace) || take(Key::Delete))
             && let Some(pen) = app.pen.as_mut()
