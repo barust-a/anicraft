@@ -36,6 +36,8 @@ pub const MAX_SEGMENTS: usize = 20_000;
 /// Most candidate pairs looked at, and subdivision steps per pair.
 const MAX_PAIRS: usize = 4_000_000;
 const PAIR_BUDGET: u32 = 4096;
+/// How many times pieces that cross after snapping are cut again, each time more exactly.
+const RECUTS: i32 = 2;
 /// Strokes meeting at a sharper turn than this (cos 20°) are separate pieces.
 const SMOOTH_COS: f64 = 0.94;
 
@@ -122,22 +124,58 @@ fn merge_with(items: &[Item], cutter: Option<&Path>) -> Option<Merged> {
     let mut segs = collect(items)?;
     if let Some(path) = cutter {
         let edge = Item { path, fill: None, fill_rule: FillRule::EvenOdd, stroke: Some(0) };
-        segs.extend(collect(&[edge])?.into_iter().map(|s| Seg { item: CUTTER, ..s }));
+        let n = segs.len();
+        segs.extend(collect(&[edge])?.into_iter().map(|s| Seg { item: CUTTER, src: n + s.src, ..s }));
         if segs.len() > MAX_SEGMENTS {
             return None;
         }
     }
-    let splits = cut(&segs)?;
-    let map = Map::build(&segs, &splits);
-    let regions: Vec<_> = items.iter().enumerate().map(|(i, it)| Region::new(&segs, i, it.fill.is_some())).collect();
-    let cutter = Region::new(&segs, CUTTER, cutter.is_some() && map.edges.iter().any(|e| e.strokes.contains(&CUTTER)));
-    let faces = map.faces(&regions, &cutter)?;
     // Snapping moves the pieces a little. Where two leave a crossing almost along each other,
     // that can make them cross again with no vertex there, and then the map's faces are not
     // the drawing's regions: a fill's inside reads as outside and the fill is dropped (#308,
-    // a drawing vanishing under a new brush stroke). Such a map is refused, so the caller
-    // keeps the artwork whole instead.
-    faces.planar.then(|| map.output(items, &segs, faces, &regions, &cutter))
+    // a drawing vanishing under a new brush stroke). The moved pieces are then cut again where
+    // they cross now; a map that stays wrong is refused, so the caller keeps the artwork whole.
+    let mut moved: Option<Vec<Seg>> = None;
+    for round in 0..=RECUTS {
+        let pieces = moved.as_deref().unwrap_or(&segs);
+        let care = Care::of(round);
+        let map = Map::build(pieces, &cut(pieces, &care)?, &care);
+        let regions: Vec<_> = items.iter().enumerate().map(|(i, it)| Region::new(pieces, i, it.fill.is_some())).collect();
+        let cutter = Region::new(pieces, CUTTER, map.edges.iter().any(|e| e.strokes.contains(&CUTTER)));
+        if let Some(faces) = map.faces(&regions, &cutter) {
+            return Some(map.output(items, &segs, faces, &regions, &cutter));
+        }
+        if map.pieces.len() > MAX_SEGMENTS {
+            return None;
+        }
+        moved = Some(map.pieces);
+    }
+    None
+}
+
+/// How closely one round of cutting looks. The first is enough for most drawings; pieces that
+/// cross after it are close together, and need the finer look of the later rounds.
+struct Care {
+    /// Curves this close to their chord count as straight.
+    flat: f64,
+    /// Crossings of two segments closer than this are one.
+    same_hit: f64,
+    /// Segments that stay this close run along each other.
+    along: f64,
+    /// Cuts join the nearest segment end, not the first point listed.
+    ends_first: bool,
+    /// Give up when there are more cuts than segments: such a drawing won't settle.
+    few_cuts: bool,
+}
+
+impl Care {
+    fn of(round: i32) -> Care {
+        if round == 0 {
+            return Care { flat: FLAT, same_hit: TOL, along: TOL, ends_first: false, few_cuts: false };
+        }
+        // `along` is below the distance that makes two pieces one edge, so none is left uncut.
+        Care { flat: FLAT * 0.125f64.powi(round), same_hit: 0.05 * TOL, along: 0.75 * TOL, ends_first: true, few_cuts: true }
+    }
 }
 
 // ----- points and curves ------------------------------------------------------------------------
@@ -323,13 +361,24 @@ struct Seg {
     stroke: bool,
     /// Its ends as path positions on its item ([`Piece::position`]).
     pos: [f64; 2],
+    /// The collected segment it is part of, and where along it.
+    src: usize,
+    t: [f64; 2],
 }
 
 impl Seg {
+    fn whole(c: Cubic, line: bool, item: usize, stroke: bool, pos: [f64; 2], src: usize) -> Seg {
+        Seg { c, line, item, stroke, pos, src, t: [0.0, 1.0] }
+    }
     /// Path position of parameter `t`.
     fn at(&self, t: f64) -> f64 {
-        self.pos[0] + (self.pos[1] - self.pos[0]) * t
+        between(self.pos, t)
     }
+}
+
+/// The value at `t` of a range, exact at both ends.
+fn between([from, to]: [f64; 2], t: f64) -> f64 {
+    if t >= 1.0 { to } else { from + (to - from) * t }
 }
 
 /// Every segment of every item. A filled subpath left open gets its closing edge (unstroked).
@@ -348,10 +397,10 @@ fn collect(items: &[Item]) -> Option<Vec<Seg>> {
             // A segment that comes back to where it began (a loop) is two, so no edge is a loop.
             if c[0].dist(c[3]) < TOL && hull_len(&c) > 2.0 * TOL {
                 let (a, b) = split(&c, 0.5);
-                segs.push(Seg { c: a, line, item, stroke, pos: [k, k + 0.5] });
-                segs.push(Seg { c: b, line, item, stroke, pos: [k + 0.5, k + 1.0] });
+                segs.push(Seg::whole(a, line, item, stroke, [k, k + 0.5], segs.len()));
+                segs.push(Seg::whole(b, line, item, stroke, [k + 0.5, k + 1.0], segs.len()));
             } else {
-                segs.push(Seg { c, line, item, stroke, pos: [k, k + 1.0] });
+                segs.push(Seg::whole(c, line, item, stroke, [k, k + 1.0], segs.len()));
             }
         };
         let (mut start, mut last) = (P::default(), P::default());
@@ -402,12 +451,12 @@ fn collect(items: &[Item]) -> Option<Vec<Seg>> {
 }
 
 /// Where each segment is cut: its parameters, sorted, with 0 and 1.
-fn cut(segs: &[Seg]) -> Option<Vec<Vec<f64>>> {
+fn cut(segs: &[Seg], care: &Care) -> Option<Vec<Vec<f64>>> {
     let mut splits: Vec<Vec<f64>> = vec![vec![0.0, 1.0]; segs.len()];
     let boxes: Vec<(P, P)> = segs.iter().map(|s| bbox(&s.c)).collect();
     let mut order: Vec<usize> = (0..segs.len()).collect();
     order.sort_by(|&a, &b| boxes[a].0.x.total_cmp(&boxes[b].0.x));
-    let mut pairs = 0usize;
+    let (mut pairs, mut cuts) = (0usize, 0usize);
     for (k, &i) in order.iter().enumerate() {
         for &j in order.get(k + 1..).unwrap_or(&[]) {
             if boxes[j].0.x > boxes[i].1.x + TOL {
@@ -420,9 +469,13 @@ fn cut(segs: &[Seg]) -> Option<Vec<Vec<f64>>> {
             if pairs > MAX_PAIRS {
                 return None;
             }
-            for (ta, tb) in meet(&segs[i], &segs[j])? {
+            for (ta, tb) in meet(&segs[i], &segs[j], care)? {
                 splits[i].push(ta);
                 splits[j].push(tb);
+                cuts += [ta, tb].iter().filter(|t| (1e-6..=1.0 - 1e-6).contains(*t)).count();
+            }
+            if care.few_cuts && cuts > segs.len() {
+                return None;
             }
         }
     }
@@ -436,7 +489,7 @@ fn cut(segs: &[Seg]) -> Option<Vec<Vec<f64>>> {
 /// Where two segments meet: crossings, ends lying on the other, and the ends of a stretch where
 /// they run along each other. `None` when the search ran out of steps (a crossing may be missed,
 /// so the merge declines rather than leave it uncut).
-fn meet(a: &Seg, b: &Seg) -> Option<Vec<(f64, f64)>> {
+fn meet(a: &Seg, b: &Seg, care: &Care) -> Option<Vec<(f64, f64)>> {
     let mut ends = Vec::new();
     for (t, p) in [(0.0, a.c[0]), (1.0, a.c[3])] {
         let (u, d) = nearest(&b.c, b.line, p);
@@ -450,62 +503,72 @@ fn meet(a: &Seg, b: &Seg) -> Option<Vec<(f64, f64)>> {
             ends.push((t, u));
         }
     }
-    if ends.len() >= 2 && coincide(a, b, &ends) {
+    if ends.len() >= 2 && coincide(a, b, &ends, care.along) {
         return Some(ends);
     }
-    let mut hits = Vec::new();
-    let mut budget = PAIR_BUDGET;
-    cross(&a.c, (0.0, 1.0), &b.c, (0.0, 1.0), 0, &mut budget, &mut hits);
-    if budget == 0 {
+    let mut search = Crossings { flat: care.flat, budget: PAIR_BUDGET, hits: Vec::new() };
+    search.cross(&a.c, (0.0, 1.0), &b.c, (0.0, 1.0), 0);
+    if search.budget == 0 {
         return None;
     }
     let mut out: Vec<(f64, f64)> = Vec::new();
-    for h in ends.into_iter().chain(hits) {
+    for h in ends.into_iter().chain(search.hits) {
         let p = eval(&a.c, h.0);
-        if !out.iter().any(|o| eval(&a.c, o.0).dist(p) < TOL) {
+        if !out.iter().any(|o| eval(&a.c, o.0).dist(p) < care.same_hit) {
             out.push(h);
         }
     }
     Some(out)
 }
 
-/// Whether `a` runs along `b` between the extreme ends that touch it.
-fn coincide(a: &Seg, b: &Seg, ends: &[(f64, f64)]) -> bool {
+/// Whether `a` runs along `b`, closer than `along`, between the extreme ends that touch it.
+fn coincide(a: &Seg, b: &Seg, ends: &[(f64, f64)], along: f64) -> bool {
     let lo = ends.iter().map(|e| e.0).fold(f64::INFINITY, f64::min);
     let hi = ends.iter().map(|e| e.0).fold(f64::NEG_INFINITY, f64::max);
     if eval(&a.c, lo).dist(eval(&a.c, hi)) < TOL {
         return false;
     }
-    (1..=5).all(|k| nearest(&b.c, b.line, eval(&a.c, lo + (hi - lo) * f64::from(k) / 6.0)).1 < TOL)
+    (1..=5).all(|k| nearest(&b.c, b.line, eval(&a.c, lo + (hi - lo) * f64::from(k) / 6.0)).1 < along)
 }
 
-/// Crossings by recursive subdivision (bounding boxes, then chords once both are flat).
-fn cross(a: &Cubic, ra: (f64, f64), b: &Cubic, rb: (f64, f64), depth: u32, budget: &mut u32, out: &mut Vec<(f64, f64)>) {
-    if *budget == 0 || !boxes_meet(bbox(a), bbox(b), FLAT) {
-        return;
-    }
-    *budget -= 1;
-    let (fa, fb) = (flatness(a) <= FLAT, flatness(b) <= FLAT);
-    if (fa && fb) || depth >= 48 {
-        if let Some((s, t)) = seg_seg(a[0], a[3], b[0], b[3]) {
-            out.push((ra.0 + s * (ra.1 - ra.0), rb.0 + t * (rb.1 - rb.0)));
+/// The search for the crossings of two curves.
+struct Crossings {
+    /// How flat a piece has to be to count as its chord.
+    flat: f64,
+    /// Steps left.
+    budget: u32,
+    hits: Vec<(f64, f64)>,
+}
+
+impl Crossings {
+    /// Crossings by recursive subdivision (bounding boxes, then chords once both are flat).
+    fn cross(&mut self, a: &Cubic, ra: (f64, f64), b: &Cubic, rb: (f64, f64), depth: u32) {
+        if self.budget == 0 || !boxes_meet(bbox(a), bbox(b), self.flat) {
+            return;
         }
-        return;
-    }
-    let size = |c: &Cubic| {
-        let (lo, hi) = bbox(c);
-        (hi.x - lo.x).max(hi.y - lo.y)
-    };
-    if !fa && (fb || size(a) >= size(b)) {
-        let (l, r) = split(a, 0.5);
-        let m = 0.5 * (ra.0 + ra.1);
-        cross(&l, (ra.0, m), b, rb, depth + 1, budget, out);
-        cross(&r, (m, ra.1), b, rb, depth + 1, budget, out);
-    } else {
-        let (l, r) = split(b, 0.5);
-        let m = 0.5 * (rb.0 + rb.1);
-        cross(a, ra, &l, (rb.0, m), depth + 1, budget, out);
-        cross(a, ra, &r, (m, rb.1), depth + 1, budget, out);
+        self.budget -= 1;
+        let (fa, fb) = (flatness(a) <= self.flat, flatness(b) <= self.flat);
+        if (fa && fb) || depth >= 48 {
+            if let Some((s, t)) = seg_seg(a[0], a[3], b[0], b[3]) {
+                self.hits.push((ra.0 + s * (ra.1 - ra.0), rb.0 + t * (rb.1 - rb.0)));
+            }
+            return;
+        }
+        let size = |c: &Cubic| {
+            let (lo, hi) = bbox(c);
+            (hi.x - lo.x).max(hi.y - lo.y)
+        };
+        if !fa && (fb || size(a) >= size(b)) {
+            let (l, r) = split(a, 0.5);
+            let m = 0.5 * (ra.0 + ra.1);
+            self.cross(&l, (ra.0, m), b, rb, depth + 1);
+            self.cross(&r, (m, ra.1), b, rb, depth + 1);
+        } else {
+            let (l, r) = split(b, 0.5);
+            let m = 0.5 * (rb.0 + rb.1);
+            self.cross(a, ra, &l, (rb.0, m), depth + 1);
+            self.cross(a, ra, &r, (m, rb.1), depth + 1);
+        }
     }
 }
 
@@ -532,6 +595,8 @@ struct Map {
     around: Vec<Vec<Half>>,
     /// Where each half sits in its origin's `around`.
     slot: Vec<usize>,
+    /// Every segment's stretch between two vertices, where snapping put it.
+    pieces: Vec<Seg>,
 }
 
 /// Greedy clustering: a point joins the nearest vertex whose first point is within [`TOL`].
@@ -607,12 +672,18 @@ fn pinned(c: &Cubic, line: bool, a: P, b: P) -> Cubic {
 }
 
 impl Map {
-    fn build(segs: &[Seg], splits: &[Vec<f64>]) -> Map {
+    fn build(segs: &[Seg], splits: &[Vec<f64>], care: &Care) -> Map {
         let mut vs = Verts { pts: Vec::new(), grid: HashMap::new() };
         // Every cut point into a vertex first, then each vertex placed (see `Cluster`), so the
         // pieces are pinned to where their vertices end up.
         let mut clusters: Vec<Cluster> = Vec::new();
         let mut ids: Vec<Vec<usize>> = Vec::with_capacity(segs.len());
+        if care.ends_first {
+            for s in segs {
+                vs.at(s.c[0]);
+                vs.at(s.c[3]);
+            }
+        }
         for (s, ts) in segs.iter().zip(splits) {
             let mut row = Vec::with_capacity(ts.len());
             for &t in ts {
@@ -633,7 +704,8 @@ impl Map {
         }
         let mut edges: Vec<Edge> = Vec::new();
         let mut by_ends: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
-        for (si, ((s, ts), row)) in segs.iter().zip(splits).zip(&ids).enumerate() {
+        let mut pieces = Vec::new();
+        for ((s, ts), row) in segs.iter().zip(splits).zip(&ids) {
             for (w, v) in ts.windows(2).zip(row.windows(2)) {
                 let (t0, t1) = (w[0], w[1]);
                 let c = sub(&s.c, t0, t1);
@@ -642,6 +714,8 @@ impl Map {
                     continue; // shorter than SNAP (longer loops were halved when collected)
                 }
                 let c = pinned(&c, s.line, vs.pts[a], vs.pts[b]);
+                let t = [between(s.t, t0), between(s.t, t1)];
+                pieces.push(Seg { c, pos: [s.at(t0), s.at(t1)], t, ..*s });
                 let key = (a.min(b), a.max(b));
                 let strokes = if s.stroke { vec![s.item] } else { Vec::new() };
                 // Pieces that run along each other are one edge, stroked by all of them.
@@ -658,12 +732,12 @@ impl Map {
                     }
                     None => {
                         by_ends.entry(key).or_default().push(edges.len());
-                        edges.push(Edge { c, line: s.line, v: [a, b], src: si, t: [t0, t1], strokes });
+                        edges.push(Edge { c, line: s.line, v: [a, b], src: s.src, t, strokes });
                     }
                 }
             }
         }
-        let mut map = Map { verts: vs.pts, edges, around: Vec::new(), slot: Vec::new() };
+        let mut map = Map { verts: vs.pts, edges, around: Vec::new(), slot: Vec::new(), pieces };
         map.sort_around();
         map
     }
@@ -712,6 +786,7 @@ impl Map {
     }
 
     /// Faces: every cycle of halves, its polygon and signed area; which face each half bounds.
+    /// `None` when the map can't be drawn in the plane as it is, or a face can't be classified.
     fn faces(&self, regions: &[Region], cutter: &Region) -> Option<Faces> {
         let n = self.edges.len() * 2;
         let mut cycle_of = vec![usize::MAX; n];
@@ -794,8 +869,7 @@ impl Map {
         for &c in &comps {
             *euler.entry(c).or_default() += 1;
         }
-        let planar = euler.values().all(|&x| x == 2);
-        Some(Faces { face_of_half, samples, planar })
+        euler.values().all(|&x| x == 2).then_some(Faces { face_of_half, samples })
     }
 
     fn polygon(&self, cycle: &[Half]) -> Vec<P> {
@@ -810,7 +884,7 @@ impl Map {
     }
 
     fn output(&self, items: &[Item], segs: &[Seg], faces: Faces, regions: &[Region], cutter: &Region) -> Merged {
-        let Faces { face_of_half, samples, .. } = faces;
+        let Faces { face_of_half, samples } = faces;
         let face = |h: Half| face_of_half.get(h).copied().flatten();
         // Which fill items cover each face, bottom to top.
         let covers: Vec<Vec<usize>> = samples
@@ -1021,8 +1095,6 @@ struct Faces {
     face_of_half: Vec<Option<usize>>,
     /// A point inside each face.
     samples: Vec<P>,
-    /// The map can be drawn in the plane as it is, so its faces are the drawing's regions.
-    planar: bool,
 }
 
 /// A run of output: a curve and the segment stretch it came from.

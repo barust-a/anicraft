@@ -1,4 +1,5 @@
 use super::*;
+use crate::brush::{Sample, Tip, outline};
 
 fn rect(x: f32, y: f32, w: f32, h: f32) -> Path {
     Path::rect(x, y, w, h)
@@ -250,7 +251,7 @@ fn a_search_that_runs_out_of_steps_declines_the_merge() {
     let (a, b) = (arc(5000.0), arc(5000.3));
     let seg = |p: &Path| collect(&[stroked(p, None, 1)]).unwrap_or_default().into_iter().next();
     let (Some(sa), Some(sb)) = (seg(&a), seg(&b)) else { panic!("no segments") };
-    assert!(meet(&sa, &sb).is_none(), "the search should run out on these");
+    assert!(meet(&sa, &sb, &Care::of(0)).is_none(), "the search should run out on these");
     assert!(merge(&[stroked(&a, None, 1), stroked(&b, None, 1)]).is_none());
     // Shorter arcs are searched to the end and merge (they don't cross).
     let (a, b) = (arc(100.0), arc(100.3));
@@ -439,6 +440,34 @@ fn a_face_with_a_hole_and_two_disjoint_spans_survives_the_merge() {
             let paints: Vec<_> =
                 merged.fills.iter().filter(|p| p.path.contains(at, &crate::Affine::IDENTITY, FillRule::NonZero)).map(|p| p.style).collect();
             assert_eq!(paints, [style], "coverage at {at:?} (dx {dx})");
+        }
+    }
+}
+
+#[test]
+fn brush_strokes_that_run_almost_along_each_other_merge() {
+    // #1122: snapping moves the pieces, and these pairs then crossed again where nothing was cut.
+    let pairs = [
+        (20.0, [[14.0, 44.0], [14.0, 2.0], [7.0, 24.0]], [[15.0, 23.0], [9.0, 22.0], [14.0, 37.0]]),
+        (10.0, [[9.0, 17.0], [56.0, 55.0], [46.0, 2.0]], [[1.0, 25.0], [31.0, 20.0], [48.0, 11.0]]),
+        (30.0, [[45.0, 6.0], [55.0, 20.0], [37.0, 8.0]], [[51.0, 12.0], [59.0, 1.0], [50.0, 51.0]]),
+        // Both end at one point, so their round ends lie on each other.
+        (30.0, [[27.0, 31.0], [30.0, 23.0], [36.0, 38.0]], [[34.0, 14.0], [52.0, 7.0], [36.0, 38.0]]),
+    ];
+    for (size, below, above) in pairs {
+        let brush = |points: [[f32; 2]; 3]| {
+            let samples = points.map(|[x, y]| Sample::new(Vec2::new(x, y), 1.0));
+            outline(&samples, &Tip::round(size), 3.3, 0.35f32.min(size * 0.01))
+        };
+        let (a, b) = (brush(below), brush(above));
+        let ink = |path, style| Item { path, fill: Some(style), fill_rule: FillRule::EvenOdd, stroke: None };
+        let merged = merge(&[ink(&a, 0), ink(&b, 1)]).unwrap_or_else(|| panic!("{below:?} and {above:?} were refused"));
+        let painted = |at: Vec2| merged.fills.iter().find(|p| p.path.contains(at, &crate::Affine::IDENTITY, FillRule::NonZero)).map(|p| p.style);
+        for [x, y] in above {
+            assert_eq!(painted(Vec2::new(x, y)), Some(1), "the upper stroke at {x}, {y}");
+        }
+        for [x, y] in below {
+            assert!(painted(Vec2::new(x, y)).is_some(), "the lower stroke is still there at {x}, {y}");
         }
     }
 }

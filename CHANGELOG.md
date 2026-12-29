@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+* **Brush strokes and fills no longer turn into objects by chance** (#1122, #1123). With Object
+  Drawing off, a stroke that crossed an older one almost along its edge could be kept as an
+  object, and Break Apart then did nothing to it. Such strokes now merge like any other.
+
 ## 0.4.0 (2026-12-29)
 
 * **Absent Tools colours are marked with a red slash** (#1045). When the fill or stroke is
