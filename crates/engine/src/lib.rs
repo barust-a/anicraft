@@ -591,6 +591,13 @@ impl PaintMemory {
     }
 }
 
+impl Session {
+    /// The stroke that turning strokes on again gives back to shape `id`.
+    pub fn remembered_stroke(&self, id: ElementId) -> Option<&anicraft_doc::Stroke> {
+        self.paint_memory.strokes.get(&id)
+    }
+}
+
 /// Raw shapes a paste put on top of the drawing without merging them (#391): each with its
 /// layer, and the frame they were pasted on. They merge when none of them is selected any more.
 #[derive(Clone, Debug, PartialEq)]

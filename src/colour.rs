@@ -218,17 +218,26 @@ pub fn hovered_swatch(ctx: &egui::Context, anchor: &Response) -> Option<[u8; 3]>
 /// changed this frame. Name it with `Named::named`.
 pub fn button(ui: &mut egui::Ui, c: &mut [u8; 3]) -> Response {
     let mut full = [c[0], c[1], c[2], 255];
-    let r = button_inner(ui, &mut full, false);
+    let r = button_inner(ui, &mut full, false, None);
     *c = [full[0], full[1], full[2]];
     r
 }
 
 /// A swatch button for a colour with alpha (unmultiplied).
 pub fn button_alpha(ui: &mut egui::Ui, c: &mut [u8; 4]) -> Response {
-    button_inner(ui, c, true)
+    button_inner(ui, c, true, None)
 }
 
-fn button_inner(ui: &mut egui::Ui, c: &mut [u8; 4], alpha: bool) -> Response {
+/// [`button_alpha`] for a colour that can be absent: `none` shows the red slash, and the picker
+/// offers No Colour. `changed()` when either changed.
+pub fn button_or_none(ui: &mut egui::Ui, c: &mut [u8; 4], none: &mut bool) -> Response {
+    let resp = button_inner(ui, c, true, Some(none));
+    let value = if *none { tr!("No colour").to_string() } else { tr!("Solid colour {hex}", hex = to_hex(*c, true)) };
+    ui.ctx().accesskit_node_builder(resp.id, |node| node.set_value(value.as_str()));
+    resp
+}
+
+fn button_inner(ui: &mut egui::Ui, c: &mut [u8; 4], alpha: bool, none: Option<&mut bool>) -> Response {
     let size = ui.spacing().interact_size;
     let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click());
     resp.widget_info(|| egui::WidgetInfo::new(egui::Role::ColorWell));
@@ -237,10 +246,14 @@ fn button_inner(ui: &mut egui::Ui, c: &mut [u8; 4], alpha: bool) -> Response {
     if ui.is_rect_visible(rect) {
         let v = if open { &ui.visuals().widgets.open } else { ui.style().interact(&resp) };
         let rect = rect.expand(v.expansion);
-        egui::color_picker::show_color_at(ui.painter(), c32(*c), rect.shrink(1.0));
+        if none.as_ref().is_some_and(|none| **none) {
+            crate::colour_panel::paint_preview(ui.painter(), rect.shrink(1.0), None);
+        } else {
+            egui::color_picker::show_color_at(ui.painter(), c32(*c), rect.shrink(1.0));
+        }
         ui.painter().rect_stroke(rect, T.rc(), Stroke::new(1.0, if open || resp.hovered() { T.selection } else { T.border }), StrokeKind::Inside);
     }
-    if popup_for(ui, &resp, popup, c, alpha, None) {
+    if popup_for(ui, &resp, popup, c, alpha, none) {
         resp.mark_changed();
     }
     resp
@@ -253,14 +266,15 @@ pub(crate) fn swatch_popup_id(anchor: Id) -> Id {
 /// Opens the picker under `anchor` when it is clicked, and shows it while open. True when the
 /// colour changed. `none`, when given, offers No Colour (true: none); picking a colour turns it
 /// off again.
-pub fn popup_for(ui: &egui::Ui, anchor: &Response, popup: Id, c: &mut [u8; 4], alpha: bool, none: Option<&mut bool>) -> bool {
+pub fn popup_for(ui: &egui::Ui, anchor: &Response, popup: Id, c: &mut [u8; 4], alpha: bool, mut none: Option<&mut bool>) -> bool {
     if anchor.clicked() {
         new_session(ui.ctx());
     }
+    let was_none = none.as_ref().is_some_and(|none| **none);
     let mut changed = false;
     let shown = egui::Popup::menu(anchor).id(popup).close_behavior(close_behavior(ui.ctx())).show(|ui| {
         name_popup(ui, tr!("Colour picker"));
-        changed = picker(ui, popup, c, alpha, none, true);
+        changed = picker(ui, popup, c, alpha, none.as_deref_mut(), true);
     });
     match shown {
         Some(_) => {}
@@ -271,6 +285,10 @@ pub fn popup_for(ui: &egui::Ui, anchor: &Response, popup: Id, c: &mut [u8; 4], a
                 changed = true;
             }
         }
+    }
+    if changed && let Some(none) = none {
+        // Only No Colour itself, just chosen, leaves the colour absent.
+        *none &= !was_none;
     }
     changed
 }
