@@ -65,7 +65,7 @@ pub fn open(app: &mut App) {
 
 /// The start screen in the space the workspace normally takes.
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
-    if ui.input(|i| i.key_pressed(egui::Key::Escape)) && !app.modal_open() {
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) && !app.modal_open() && !egui::Popup::is_any_open(ui.ctx()) {
         app.start = None;
         return;
     }

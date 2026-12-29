@@ -271,6 +271,9 @@ fn thumb(ui: &mut egui::Ui, e: &Easing, on: bool, name: &str) -> egui::Response 
     p.rect_filled(rect, T.rc(), if on { T.accent_dim } else if resp.hovered() { T.hover } else { T.field });
     plot(p, rect.shrink(4.0), e, -0.35, 1.35, Stroke::new(1.5, if on { T.accent_text } else { T.tween }));
     a11y::control(ui, &resp, Role::Button, name, Some(on));
+    if resp.clicked() {
+        ui.close();
+    }
     resp.on_hover_text(name)
 }
 

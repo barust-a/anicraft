@@ -3843,6 +3843,9 @@ fn profile_picker(ui: &mut egui::Ui, which: ProfileRow, current: Option<&anicraf
                     let name = crate::i18n::t(pr.label());
                     let pic = profile_preview(ui, pr.profile().as_ref(), vec2(44.0, 12.0), if on { T.text } else { T.text_dim }, Some(name));
                     let lab = ui.choice(on, name);
+                    if pic.clicked() {
+                        ui.close();
+                    }
                     pic.clicked() || lab.clicked()
                 });
                 if r.inner && (!on || differs) {

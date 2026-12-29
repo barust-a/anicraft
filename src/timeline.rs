@@ -2408,8 +2408,8 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
                     }
                 }
                 if app.frame_sel.is_some_and(|s| s.has_tweens(&app.s.timeline().layers)) {
-                    ui.separator();
-                    if ui.selectable_label(false, tr!("Remove tween")).clicked() {
+                    ui.rule();
+                    if ui.choice(false, tr!("Remove tween")).clicked() {
                         app.invoke("timeline.remove_tween");
                     }
                 }

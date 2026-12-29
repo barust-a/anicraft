@@ -200,7 +200,7 @@ impl Widget for Action {
             size.x += ui.painter().layout_no_wrap(k.text().to_owned(), font(Type::Key), T.text_faint).size().x + ui.spacing().item_spacing.x;
         }
         let (id, rect) = ui.allocate_space(size.max(self.minimum));
-        if menu {
+        let response = if menu {
             let mut row = MenuItem::new(craft::keymap::mnemonic::literal(&label)).id(id).no_icon(true);
             if let Some(selected) = self.selected {
                 row = row.entry_checked(selected);
@@ -253,7 +253,12 @@ impl Widget for Action {
                 button = button.size(craft::theme::ControlSize::Sm);
             }
             button.show_at(ui, rect).response
+        };
+        // A keyboard choice or command has no pointer release to dismiss the list.
+        if in_menu && response.clicked() && ui.data(|d| d.get_temp::<egui::Id>(egui::Id::unique("anicraft_picker"))) == Some(ui.layer_id().id) {
+            ui.close();
         }
+        response
     }
 }
 
@@ -309,6 +314,12 @@ impl Picker {
             .show_at(ui, rect)
             .response;
         let height = self.height.unwrap_or(ui.spacing().combo_height);
+        // A pointer can open a picker without giving it host focus. Start Tab traversal from this
+        // field so that the first Tab goes into the list, even when the menu bar was focused.
+        if response.clicked() && !egui::Popup::is_id_open(ui.ctx(), list) {
+            response.request_focus();
+            super::focus(&response);
+        }
         let inner = egui::Popup::menu(&response)
             .id(list)
             .width(rect.width())
@@ -325,14 +336,20 @@ impl Picker {
                     .inner
             })
             .map(|outer| outer.inner);
-        if inner.is_some() {
+        let open = egui::Popup::is_id_open(ui.ctx(), list);
+        // Leave outside clicks free to focus their target. Return both host and Craft focus after a key closes the list.
+        if inner.is_some() && !open && !ui.input(|i| i.pointer.any_click()) {
+            response.request_focus();
+            super::focus(&response);
+        }
+        if open {
             ui.data_mut(|d| d.insert_temp(egui::Id::unique("anicraft_picker"), list));
             ui.ctx().accesskit_node_builder(list, |node| node.set_role(egui::accesskit::Role::ListBox));
         }
         ui.ctx().accesskit_node_builder(id, |node| {
             node.set_role(egui::accesskit::Role::ComboBox);
             node.set_value(value);
-            node.set_expanded(inner.is_some());
+            node.set_expanded(open);
         });
         egui::InnerResponse { response, inner }
     }

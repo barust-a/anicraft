@@ -633,9 +633,45 @@ mod tests {
         let (tree, mut app, ctx) = tree(|app, _| app.open_panel(Some("start")));
         click_named(&tree, &mut app, &ctx, "Frame rate");
         assert!(egui::Popup::is_any_open(&ctx));
-        key(&ctx, &mut app, Key::ArrowDown, Modifiers::NONE);
+        let tap = |app: &mut App, key: Key| {
+            frame(&ctx, app, press(key, Modifiers::NONE));
+            let mut released = input(1.0);
+            released.events.push(egui::Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::NONE });
+            frame(&ctx, app, released).platform_output.accesskit_update
+        };
+        tap(&mut app, Key::ArrowDown);
+        let focus_returns = |tree: TreeUpdate, after: &str| {
+            let (_, field) = tree.nodes.iter().find(|(id, _)| *id == tree.focus).expect("returned focus");
+            assert_eq!(field.label(), Some("Frame rate"), "focus after {after}");
+            assert_eq!(field.is_expanded(), Some(false));
+        };
+        let picked = tap(&mut app, Key::Enter).expect("picked");
+        assert!(!egui::Popup::is_any_open(&ctx), "Enter closes the picker");
+        focus_returns(picked, "Enter");
+        assert_eq!(app.start.as_ref().expect("start screen").fps, crate::start::RATES[0]);
+        tap(&mut app, Key::Space);
+        assert!(egui::Popup::is_any_open(&ctx), "Space reopens the picker");
+        tap(&mut app, Key::ArrowDown);
+        let cancelled = tap(&mut app, Key::Escape).expect("cancelled");
+        assert!(!egui::Popup::is_any_open(&ctx), "Escape closes the picker");
+        focus_returns(cancelled, "Escape");
+        assert_eq!(app.start.as_ref().expect("start screen").fps, crate::start::RATES[0]);
+        tap(&mut app, Key::Escape);
+        assert!(app.start.is_none(), "a second Escape dismisses the start screen");
+        assert!(!app.playing);
+    }
+
+    #[test]
+    fn the_first_tab_after_a_pointer_opens_a_picker_enters_the_list() {
+        use egui::{Key, Modifiers};
+        let (tree, mut app, ctx) = tree(|app, _| app.open_panel(Some("start")));
+        click_named(&tree, &mut app, &ctx, "Frame rate");
+        let tree = key(&ctx, &mut app, Key::Tab, Modifiers::NONE).expect("picker");
+        let (_, item) = tree.nodes.iter().find(|(id, _)| *id == tree.focus).expect("focused item");
+        assert_eq!(item.role(), egui::accesskit::Role::MenuItem);
         key(&ctx, &mut app, Key::Enter, Modifiers::NONE);
         assert_eq!(app.start.as_ref().expect("start screen").fps, crate::start::RATES[0]);
+        assert!(!egui::Popup::is_any_open(&ctx));
         assert!(!app.playing);
     }
 
