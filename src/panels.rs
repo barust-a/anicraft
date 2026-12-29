@@ -3309,7 +3309,7 @@ fn frame_props(app: &mut App, ui: &mut egui::Ui, layer: &anicraft_engine::doc::L
                                 Some(crate::ease_editor::Picked::Edit) => crate::ease_editor::open_here(app),
                                 None => {}
                             }
-                            if ui.action("✎").on_hover_text(tr!("Edit Ease…")).named(tr!("Edit Ease…")).clicked() {
+                            if crate::ease_editor::edit_button(ui).clicked() {
                                 crate::ease_editor::open_here(app);
                             }
                         });

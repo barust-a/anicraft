@@ -937,7 +937,7 @@ fn footer(app: &mut App, ui: &mut egui::Ui, body: Rect, track: Option<&Track>, s
                 Some(crate::ease_editor::Picked::Edit) => crate::ease_editor::open_motion(app, start + f, p),
                 None => {}
             }
-            if ui.action("✎").on_hover_text(tr!("Edit Ease…")).named(tr!("Edit Ease…")).clicked() {
+            if crate::ease_editor::edit_button(ui).clicked() {
                 crate::ease_editor::open_motion(app, start + f, p);
             }
             if ui.action(tr!("Same for all")).on_hover_text(tr!("Give every property's segment at this frame this ease")).clicked() {

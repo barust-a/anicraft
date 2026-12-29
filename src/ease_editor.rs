@@ -160,6 +160,17 @@ pub enum Picked {
     Edit,
 }
 
+/// The pencil beside an easing picker. The bundled text fonts need not contain a pencil glyph.
+pub fn edit_button(ui: &mut egui::Ui) -> egui::Response {
+    use craft::behavior::IconId;
+    use craft::ui::buttons::Button;
+    use craft::ui::contract::{Props, Show};
+    let label = tr!("Edit Ease…");
+    let side = ui.spacing().interact_size.y;
+    let (id, rect) = ui.allocate_space(vec2(side, side));
+    Button::new(label).id(id).icon(IconId::new("pencil")).painted("").show_at(ui, rect).response.on_hover_text(label).named(label)
+}
+
 /// The ease menu (see the module docs), showing `current`; `name` is its accessible name.
 pub fn picker(app: &App, ui: &mut egui::Ui, menu: &str, current: &Easing, width: f32, name: &str) -> Option<Picked> {
     let mut out = None;
