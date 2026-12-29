@@ -16,6 +16,7 @@ pub trait EditorUi {
     fn action(&mut self, text: impl Into<WidgetText>) -> Response;
     fn compact_action(&mut self, text: impl Into<WidgetText>) -> Response;
     fn choice(&mut self, selected: bool, text: impl Into<WidgetText>) -> Response;
+    fn format_choice(&mut self, selected: bool, mark: egui::RichText) -> Response;
     fn choose<V: PartialEq>(&mut self, current: &mut V, value: V, text: impl Into<WidgetText>) -> Response;
     fn check(&mut self, on: &mut bool, text: impl Into<WidgetText>) -> Response;
     fn rule(&mut self) -> Response;
@@ -36,6 +37,10 @@ impl EditorUi for Ui {
 
     fn choice(&mut self, selected: bool, text: impl Into<WidgetText>) -> Response {
         self.add(Action::choice(selected, text))
+    }
+
+    fn format_choice(&mut self, selected: bool, mark: egui::RichText) -> Response {
+        self.add(Action { format_mark: true, ..Action::choice(selected, mark) })
     }
 
     fn choose<V: PartialEq>(&mut self, current: &mut V, value: V, text: impl Into<WidgetText>) -> Response {
@@ -136,11 +141,12 @@ pub struct Action {
     minimum: Vec2,
     key: Option<WidgetText>,
     small: bool,
+    format_mark: bool,
 }
 
 impl Action {
     pub fn new(label: impl Into<WidgetText>) -> Self {
-        Self { label: label.into(), selected: None, fill: None, minimum: Vec2::ZERO, key: None, small: false }
+        Self { label: label.into(), selected: None, fill: None, minimum: Vec2::ZERO, key: None, small: false, format_mark: false }
     }
     pub fn choice(selected: bool, label: impl Into<WidgetText>) -> Self {
         Self { selected: Some(selected), ..Self::new(label) }
@@ -221,7 +227,20 @@ impl Widget for Action {
             }
             response
         } else if let Some(selected) = self.selected {
-            ToggleButton::new(label, Bind::given(selected)).id(id).show_at(ui, rect).edit.response
+            let toggle = ToggleButton::new(label, Bind::given(selected)).id(id);
+            if self.format_mark {
+                // The mark demonstrates its style. Craft keeps the name, face, input and focus.
+                // Reuse the measured run for the ink so italic and underline survive.
+                let response = toggle.painted("").show_at(ui, rect).edit.response;
+                let edge = ui.visuals().widgets.inactive.bg_stroke;
+                if selected && !edge.is_empty() && !response.hovered() && !response.has_focus() {
+                    ui.painter().rect_stroke(rect, T.rc(), edge, egui::StrokeKind::Inside);
+                }
+                ui.painter().with_clip_rect(rect).galley(rect.center() - text.size() * 0.5, text, T.text);
+                response
+            } else {
+                toggle.show_at(ui, rect).edit.response
+            }
         } else {
             let mut button = Button::new(label).id(id);
             if in_menu {
@@ -316,5 +335,50 @@ impl Picker {
             node.set_expanded(inner.is_some());
         });
         egui::InnerResponse { response, inner }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::text;
+
+    #[test]
+    fn formatting_choices_keep_their_marks_on_and_off() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        for selected in [false, true] {
+            let mut faces = Vec::new();
+            let outline = egui::Stroke::new(1., egui::Color32::GOLD);
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                faces.clear();
+                ui.visuals_mut().widgets.inactive.bg_stroke = outline;
+                ui.horizontal(|ui| {
+                    for label in [text(Type::Body, "B").strong(), text(Type::Body, "I").italics(), text(Type::Body, "U").underline()] {
+                        faces.push(ui.format_choice(selected, label).rect);
+                    }
+                });
+            });
+            out.textures_delta.clear();
+            let tree = out.platform_output.accesskit_update.expect("formatting controls");
+            assert_eq!(faces.len(), 3);
+            for (mark, face) in ["B", "I", "U"].into_iter().zip(faces) {
+                let (_, toggle) = tree.nodes.iter().find(|(_, n)| n.label() == Some(mark)).expect("accessible mark");
+                assert_eq!(toggle.toggled(), Some(if selected { egui::accesskit::Toggled::True } else { egui::accesskit::Toggled::False }));
+                let outlined = out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.rect == face && r.stroke == outline));
+                assert_eq!(outlined, selected, "resting outline of {mark}");
+                let mut labels = out.shapes.iter().filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.job.text == mark => Some(t),
+                    _ => None,
+                });
+                let label = labels.next().expect("formatting mark on the toggle");
+                assert!(labels.next().is_none(), "double-painted {mark}");
+                let style = &label.galley.job.sections[0].format;
+                assert_eq!(style.italics, mark == "I", "{mark}");
+                assert_eq!(!style.underline.is_empty(), mark == "U", "{mark}");
+                assert_eq!(style.font_id, font(Type::Body));
+                assert!((label.pos + label.galley.size() * 0.5).distance(face.center()) <= 1., "{mark}");
+            }
+        }
     }
 }

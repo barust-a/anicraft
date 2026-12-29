@@ -2754,7 +2754,7 @@ pub fn text_more_rows(ui: &mut egui::Ui, x: &mut TextExtra) -> Option<(&'static 
         .set_name(tr!("Character position"));
         // The letter on the button is the usual underline mark.
         let on = x.underline == Some(true);
-        if ui.choice(on, text(Type::Body, "U").underline()).named(tr!("Underline")).on_hover_text(tr!("Underline")).clicked() {
+        if ui.format_choice(on, text(Type::Body, "U").underline()).named(tr!("Underline")).on_hover_text(tr!("Underline")).clicked() {
             x.underline = Some(!on);
             out = Some((tr_noop!("Underline"), json!({"underline": !on})));
         }
@@ -2822,11 +2822,11 @@ pub fn text_style_rows(app: &mut App, ui: &mut egui::Ui, st: &mut anicraft_engin
     });
     row_prose(ui, tr!("Style"), |ui| {
         // The letters on the two buttons are the usual bold and italic marks.
-        if ui.choice(st.bold, text(Type::Body, "B").strong()).named(tr!("Bold")).on_hover_text(tr!("Bold")).clicked() {
+        if ui.format_choice(st.bold, text(Type::Body, "B").strong()).named(tr!("Bold")).on_hover_text(tr!("Bold")).clicked() {
             st.bold = !st.bold;
             out = Some((tr_noop!("Bold"), json!({"bold": st.bold})));
         }
-        if ui.choice(st.italic, text(Type::Body, "I").italics()).named(tr!("Italic")).on_hover_text(tr!("Italic")).clicked() {
+        if ui.format_choice(st.italic, text(Type::Body, "I").italics()).named(tr!("Italic")).on_hover_text(tr!("Italic")).clicked() {
             st.italic = !st.italic;
             out = Some((tr_noop!("Italic"), json!({"italic": st.italic})));
         }
