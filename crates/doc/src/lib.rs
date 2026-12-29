@@ -1168,12 +1168,9 @@ fn element_bounds(doc: &Document, el: &Element, xf: &Affine, depth: usize, work:
                 if matches!(layer.kind, LayerKind::Guide | LayerKind::Folder | LayerKind::Camera) {
                     continue;
                 }
-                // The blank keyframes looked through before the artwork are work too.
-                let blank = layer.keyframes.iter().take_while(|k| k.elements.is_empty()).count();
-                if !work.spend(u32::try_from(blank).unwrap_or(u32::MAX)) {
-                    return r;
-                }
-                if let Some(kf) = layer.keyframes.get(blank) {
+                // The first keyframe with artwork: each blank one before it is work, and with none left
+                // the search ends there.
+                if let Some(kf) = layer.keyframes.iter().find(|k| !k.elements.is_empty() || !work.spend(1)) {
                     for child in &kf.elements {
                         let m = xf.mul(&child.transform);
                         r = r.union(&element_bounds(doc, child, &m, depth + 1, work));
