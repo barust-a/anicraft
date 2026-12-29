@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+* **Raw shapes that come out of a symbol with Break Apart merge at once** (#1129) with the raw
+  shapes they touch, as those of a group already did. Before, they merged only after being moved.
+
 ## 0.4.0 (2026-12-29)
 
 * **Absent Tools colours are marked with a red slash** (#1045). When the fill or stroke is
