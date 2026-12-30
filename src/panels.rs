@@ -4990,6 +4990,7 @@ mod tests {
             let grid = open.iter().find(|n| n.label().is_some_and(|label| label.starts_with("Colour swatches"))).and_then(|n| n.bounds()).expect("the swatches");
             click_at(&mut app, crate::colour::green_swatch(grid));
             assert!(used(&app), "selected: {selected}: a colour turns the stroke on");
+            assert_eq!(strokes(&app).len(), before.len(), "every shape has its stroke again");
             let green = Rgba::new(0.0, 1.0, 0.0, 1.0);
             let colours: Vec<Rgba> = if selected { strokes(&app).iter().map(|stroke| stroke.color).collect() } else { vec![app.s.style.stroke] };
             assert!(colours.iter().all(|colour| *colour == green), "object: {object}: every stroke takes the colour, the one that had it too: {colours:?}");
