@@ -5,6 +5,10 @@
 * **Raw shapes that come out of a symbol with Break Apart merge at once** (#1129) with the raw
   shapes they touch, as those of a group already did. Before, they merged only after being moved.
 
+## 0.4.1 (2026-12-30)
+
+* **Linux RPM packages use the installed local ArtCraft repository signing key** (#1159). Installing a release `.rpm` now configures `artcraft.repo` to point `gpgkey` at `/etc/pki/rpm-gpg/RPM-GPG-KEY-artcraft` (matching ArtCraft Launcher) and re-verifies the local key file before publishing the repository or refreshing dnf metadata.
+
 ## 0.4.0 (2026-12-29)
 
 * **Absent Tools colours are marked with a red slash** (#1045). When the fill or stroke is
