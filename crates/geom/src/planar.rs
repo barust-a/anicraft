@@ -139,16 +139,14 @@ fn merge_with(items: &[Item], cutter: Option<&Path>) -> Option<Merged> {
     for round in 0..=RECUTS {
         let pieces = moved.as_deref().unwrap_or(&segs);
         let care = Care::of(round);
-        let map = Map::build(pieces, &cut(pieces, &care)?, &care);
+        let splits = cut(pieces, &care)?;
+        let map = Map::build(pieces, &splits, &care);
         let regions: Vec<_> = items.iter().enumerate().map(|(i, it)| Region::new(pieces, i, it.fill.is_some())).collect();
         let cutter = Region::new(pieces, CUTTER, map.edges.iter().any(|e| e.strokes.contains(&CUTTER)));
         if let Some(faces) = map.faces(&regions, &cutter) {
             return Some(map.output(items, &segs, faces, &regions, &cutter));
         }
-        if map.pieces.len() > MAX_SEGMENTS {
-            return None;
-        }
-        moved = Some(map.pieces);
+        moved = Some(map.pieces(pieces, &splits)?);
     }
     None
 }
@@ -595,8 +593,8 @@ struct Map {
     around: Vec<Vec<Half>>,
     /// Where each half sits in its origin's `around`.
     slot: Vec<usize>,
-    /// Every segment's stretch between two vertices, where snapping put it.
-    pieces: Vec<Seg>,
+    /// The vertex at each cut of each segment.
+    cuts: Vec<Vec<usize>>,
 }
 
 /// Greedy clustering: a point joins the nearest vertex whose first point is within [`TOL`].
@@ -671,13 +669,22 @@ fn pinned(c: &Cubic, line: bool, a: P, b: P) -> Cubic {
     [a, c[1].add(a.sub(c[0])), c[2].add(b.sub(c[3])), b]
 }
 
+/// Every segment's stretches between two vertices: the segment, from and to where along it, and the
+/// vertices. Those shorter than SNAP are left out (longer loops were halved when collected).
+fn stretches<'a>(segs: &'a [Seg], splits: &'a [Vec<f64>], cuts: &'a [Vec<usize>]) -> impl Iterator<Item = (&'a Seg, [f64; 2], [usize; 2])> {
+    segs.iter().zip(splits).zip(cuts).flat_map(|((s, ts), row)| {
+        let ends = ts.windows(2).zip(row.windows(2)).map(move |(t, v)| (s, [t[0], t[1]], [v[0], v[1]]));
+        ends.filter(|(_, _, [a, b])| a != b)
+    })
+}
+
 impl Map {
     fn build(segs: &[Seg], splits: &[Vec<f64>], care: &Care) -> Map {
         let mut vs = Verts { pts: Vec::new(), grid: HashMap::new() };
         // Every cut point into a vertex first, then each vertex placed (see `Cluster`), so the
         // pieces are pinned to where their vertices end up.
         let mut clusters: Vec<Cluster> = Vec::new();
-        let mut ids: Vec<Vec<usize>> = Vec::with_capacity(segs.len());
+        let mut cuts: Vec<Vec<usize>> = Vec::with_capacity(segs.len());
         if care.ends_first {
             for s in segs {
                 vs.at(s.c[0]);
@@ -697,49 +704,51 @@ impl Map {
                 clusters[v].add(p, end, on_line);
                 row.push(v);
             }
-            ids.push(row);
+            cuts.push(row);
         }
         for (p, c) in vs.pts.iter_mut().zip(&clusters) {
             *p = c.place(*p);
         }
         let mut edges: Vec<Edge> = Vec::new();
         let mut by_ends: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
-        let mut pieces = Vec::new();
-        for ((s, ts), row) in segs.iter().zip(splits).zip(&ids) {
-            for (w, v) in ts.windows(2).zip(row.windows(2)) {
-                let (t0, t1) = (w[0], w[1]);
-                let c = sub(&s.c, t0, t1);
-                let (a, b) = (v[0], v[1]);
-                if a == b {
-                    continue; // shorter than SNAP (longer loops were halved when collected)
-                }
-                let c = pinned(&c, s.line, vs.pts[a], vs.pts[b]);
-                let t = [between(s.t, t0), between(s.t, t1)];
-                pieces.push(Seg { c, pos: [s.at(t0), s.at(t1)], t, ..*s });
-                let key = (a.min(b), a.max(b));
-                let strokes = if s.stroke { vec![s.item] } else { Vec::new() };
-                // Pieces that run along each other are one edge, stroked by all of them.
-                let same = by_ends.get(&key).and_then(|list| {
-                    list.iter().copied().find(|&e| (1..=3).all(|k| nearest(&edges[e].c, edges[e].line, eval(&c, f64::from(k) / 4.0)).1 < TOL))
-                });
-                match same {
-                    Some(e) => {
-                        for i in strokes {
-                            if !edges[e].strokes.contains(&i) {
-                                edges[e].strokes.push(i);
-                            }
+        for (s, [t0, t1], [a, b]) in stretches(segs, splits, &cuts) {
+            let c = pinned(&sub(&s.c, t0, t1), s.line, vs.pts[a], vs.pts[b]);
+            let t = [between(s.t, t0), between(s.t, t1)];
+            let key = (a.min(b), a.max(b));
+            let strokes = if s.stroke { vec![s.item] } else { Vec::new() };
+            // Pieces that run along each other are one edge, stroked by all of them.
+            let same = by_ends.get(&key).and_then(|list| {
+                list.iter().copied().find(|&e| (1..=3).all(|k| nearest(&edges[e].c, edges[e].line, eval(&c, f64::from(k) / 4.0)).1 < TOL))
+            });
+            match same {
+                Some(e) => {
+                    for i in strokes {
+                        if !edges[e].strokes.contains(&i) {
+                            edges[e].strokes.push(i);
                         }
                     }
-                    None => {
-                        by_ends.entry(key).or_default().push(edges.len());
-                        edges.push(Edge { c, line: s.line, v: [a, b], src: s.src, t, strokes });
-                    }
+                }
+                None => {
+                    by_ends.entry(key).or_default().push(edges.len());
+                    edges.push(Edge { c, line: s.line, v: [a, b], src: s.src, t, strokes });
                 }
             }
         }
-        let mut map = Map { verts: vs.pts, edges, around: Vec::new(), slot: Vec::new(), pieces };
+        let mut map = Map { verts: vs.pts, edges, around: Vec::new(), slot: Vec::new(), cuts };
         map.sort_around();
         map
+    }
+
+    /// The stretches of `segs` where snapping put them. `None` when there are too many.
+    fn pieces(&self, segs: &[Seg], splits: &[Vec<f64>]) -> Option<Vec<Seg>> {
+        if stretches(segs, splits, &self.cuts).count() > MAX_SEGMENTS {
+            return None;
+        }
+        let piece = |(s, [t0, t1], [a, b]): (&Seg, [f64; 2], [usize; 2])| {
+            let c = pinned(&sub(&s.c, t0, t1), s.line, self.verts[a], self.verts[b]);
+            Seg { c, pos: [s.at(t0), s.at(t1)], t: [between(s.t, t0), between(s.t, t1)], ..*s }
+        };
+        Some(stretches(segs, splits, &self.cuts).map(piece).collect())
     }
 
     fn origin(&self, h: Half) -> usize {
