@@ -602,16 +602,13 @@ fn set_fill_with(s: &mut Session, fill: &Switch, memory: &mut crate::PaintMemory
 /// `element.set_stroke` on the whole selection, whichever layers it is on.
 fn set_strokes(s: &mut Session, p: &Value) -> Result<Value> {
     let only_back = brings_strokes_back(s, p);
-    if turns_strokes_off(p)? {
-        let count = s.selected_elements().len();
-        s.paint_memory.make_room_for_strokes(count);
+    let selected = s.selected_elements().iter().map(|(_, e)| e.id).collect();
+    let remembered = s.paint_memory.strokes.len();
+    let done = s.each_layer(false, |s| set_stroke(s, p, only_back))?;
+    if s.paint_memory.strokes.len() > remembered {
+        s.paint_memory.forget_other_strokes(&selected);
     }
-    s.each_layer(false, |s| set_stroke(s, p, only_back))
-}
-
-fn turns_strokes_off(p: &Value) -> Result<bool> {
-    let on = opt_bool(p, "on")?;
-    Ok(on == Some(false) || (on.is_none() && p.get("color").is_some_and(Value::is_null)))
+    Ok(done)
 }
 
 /// Whether `p` only turns strokes on and a selected shape has, or had, one to go back to.
@@ -623,7 +620,7 @@ fn brings_strokes_back(s: &Session, p: &Value) -> bool {
 /// The strokes of the selection on one layer. `only_back`: shapes that had none stay without.
 pub(crate) fn set_stroke(s: &mut Session, p: &Value, only_back: bool) -> Result<Value> {
     let on = opt_bool(p, "on")?;
-    let remove = turns_strokes_off(p)?;
+    let remove = on == Some(false) || (on.is_none() && p.get("color").is_some_and(Value::is_null));
     let restore = on == Some(true);
     let color = opt_color(p, "color")?;
     let width = opt_f32(p, "width")?;

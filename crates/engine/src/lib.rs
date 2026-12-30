@@ -583,10 +583,10 @@ impl PaintMemory {
         }
         self.fills.insert(id, fill);
     }
-    /// Called once before a command turns off up to `count` strokes, so that it keeps them all.
-    pub(crate) fn make_room_for_strokes(&mut self, count: usize) {
-        if self.strokes.len() + count > Self::MAX {
-            self.strokes.clear();
+    /// Past the bound, only the strokes of `selected` stay: those just turned off, all of them.
+    pub(crate) fn forget_other_strokes(&mut self, selected: &std::collections::HashSet<ElementId>) {
+        if self.strokes.len() > Self::MAX {
+            self.strokes.retain(|id, _| selected.contains(id));
         }
     }
 }

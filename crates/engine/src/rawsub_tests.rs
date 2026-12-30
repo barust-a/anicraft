@@ -651,6 +651,13 @@ fn every_stroke_turned_off_at_once_comes_back() {
     assert!(before.len() > crate::PaintMemory::MAX && !before.contains(&None));
     run(&mut s, "element.set_stroke", json!({"on": false}));
     assert!(widths(&s).iter().all(Option::is_none));
+    // Neither the same command again, a refused one nor a change to another shape forgets them.
+    run(&mut s, "element.set_stroke", json!({"on": false}));
+    assert!(s.execute("element.set_stroke", &json!({"on": false, "width": 1001})).is_err());
+    run(&mut s, "draw.rect", json!({"x": 90, "y": 0, "w": 10, "h": 10, "fill": null, "stroke": "#112233", "object": true}));
+    run(&mut s, "element.set_stroke", json!({"color": "#445566"}));
+    run(&mut s, "edit.delete", json!({}));
+    run(&mut s, "edit.select_all", json!({}));
     run(&mut s, "element.set_stroke", json!({"on": true}));
     assert!(widths(&s) == before, "some strokes stayed off or changed");
 }
