@@ -265,6 +265,10 @@ pub fn drag_point(app: &mut App, c: Vec2, zoom: f32, alt: bool) {
 /// to the centre. Answers whether it did.
 pub fn double_click(app: &mut App, to_screen: impl Fn(Vec2) -> Pos2, p: Pos2) -> bool {
     let Some(fr) = frame(app).filter(|f| f.movable && f.moved && to_screen(f.point).distance(p) <= POINT_GRAB) else { return false };
+    // Artwork other than a symbol has no point of its own: one dragged back to the centre isn't moved.
+    if !fr.keeps && to_screen(fr.point).distance(to_screen(fr.handle(0, 0))) < 0.5 {
+        return false;
+    }
     if fr.keeps {
         app.run("modify.reset_transformation_point", json!({}));
     } else {

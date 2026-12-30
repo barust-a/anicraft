@@ -5259,7 +5259,7 @@ fn transform_connected(app: &mut App, sp: Pos2, slop: f32, add: bool, on_handle:
     let bending = crate::shape_envelope::shown(app).is_some() || crate::shape_distort::shown(app).is_some();
     let Some((layer, id)) = app.s.hit_test(to_v(sp), slop).filter(|hit| !bending && raw_ids(app).contains(hit)) else { return };
     let pieces = app.s.connected_pieces(layer, id);
-    let drops_some = app.s.selection.len() > pieces.len() && pieces.iter().all(|e| app.s.selection.contains(layer, *e));
+    let drops_some = !add && app.s.selection.contains(layer, id) && app.s.selection.iter().any(|(l, e)| l != layer || !pieces.contains(&e));
     if !(on_handle && drops_some) {
         select_connected(app, sp, slop, add);
         crate::xform::centre_point(app);
@@ -7034,6 +7034,46 @@ mod pointer_tests {
         app.run("draw.rect", json!({"x": 400, "y": 250, "w": 100, "h": 100, "fill": "#0000ff"}));
         double_click_at(&mut app, &ctx, at(420.0, 270.0), 3.0, 0.1);
         assert!(app.s.selection.len() == 1 && app.s.editing.is_empty(), "a drawing object is only selected");
+    }
+
+    /// #1060: a double-click with Free Transform on one of several selected pieces that aren't
+    /// connected, on a point that was dragged back to the centre, and from far away.
+    #[test]
+    fn a_double_click_with_free_transform_keeps_and_finds_the_artwork() {
+        let (mut app, ctx, at) = scene();
+        app.tool = Tool::Transform;
+        app.run("draw.rect", json!({"x": 400, "y": 100, "w": 100, "h": 120, "fill": "#00ff00", "stroke": "#000000"}));
+        app.run("edit.deselect", json!({}));
+        for x in [200.0, 450.0] {
+            let (layer, side) = app.s.hit_test(Vec2::new(x, 100.0), 1.0).unwrap();
+            app.s.selection.insert(layer, side);
+        }
+        let sides = app.s.selection.clone();
+        double_click_at(&mut app, &ctx, at(170.0, 100.0), 1.0, 0.1);
+        assert_eq!(app.s.selection, sides, "an edge of the box keeps the sides of both rectangles");
+
+        let (mut app, ctx, at) = scene();
+        app.tool = Tool::Transform;
+        let (layer, fill) = app.s.hit_test(Vec2::new(200.0, 160.0), 1.0).unwrap();
+        app.s.selection.insert(layer, fill);
+        let centre = app.s.selection_bounds().center();
+        for offset in [40.0, 0.0] {
+            crate::xform::drag_point(&mut app, Vec2::new(centre.x + offset, centre.y), 1.0, false);
+        }
+        double_click_at(&mut app, &ctx, at(centre.x, centre.y), 1.0, 0.1);
+        assert_eq!(app.s.selection.len(), 5, "the point is in the centre: the fill and its outline");
+
+        for tool in [Tool::Select, Tool::Transform] {
+            let (mut app, ctx, _) = scene();
+            app.tool = tool;
+            let size = vec2(app.s.doc.stage.width as f32, app.s.doc.stage.height as f32);
+            (app.view.zoom, app.view.pan) = (0.025, egui::Vec2::ZERO);
+            run_frame(&ctx, &mut app, 0.5, Vec::new());
+            let origin = (app.stage_cache.canvas.center() - size * 0.5 * app.view.zoom).round();
+            let above = origin + vec2(200.0, -10.0) * app.view.zoom;
+            double_click_at(&mut app, &ctx, above, 1.0, 0.1);
+            assert!(app.s.selection.len() > 1, "{tool:?}: zoomed out, the click takes what it pointed at");
+        }
     }
 
     /// #637: dragging on the stage with Rectangle or Oval while holding Alt centres the drawn
