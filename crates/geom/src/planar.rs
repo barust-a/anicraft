@@ -350,6 +350,26 @@ fn seg_seg(a0: P, a1: P, b0: P, b1: P) -> Option<(f64, f64)> {
     ((-E..=1.0 + E).contains(&t) && (-E..=1.0 + E).contains(&u)).then(|| (t.clamp(0.0, 1.0), u.clamp(0.0, 1.0)))
 }
 
+/// Moves a crossing found on the chords of `a` and `b` onto the curves: a curve can run along its
+/// chord at an uneven speed, which would put the two ends of the cut apart.
+fn settle(a: &Cubic, b: &Cubic, hit: (f64, f64)) -> (f64, f64) {
+    let speed = |c: &Cubic, t: f64| c[1].sub(c[0]).lerp(c[2].sub(c[1]), t).lerp(c[2].sub(c[1]).lerp(c[3].sub(c[2]), t), t).mul(3.0);
+    let gap = |(s, t): (f64, f64)| eval(b, t).sub(eval(a, s));
+    let mut best = hit;
+    for _ in 0..4 {
+        let (apart, along_a, along_b) = (gap(best), speed(a, best.0), speed(b, best.1));
+        let turn = along_a.cross(along_b);
+        let next = ((best.0 + apart.cross(along_b) / turn).clamp(0.0, 1.0), (best.1 + apart.cross(along_a) / turn).clamp(0.0, 1.0));
+        // Curves along each other give values that aren't numbers, which are never nearer.
+        if gap(next).len() < apart.len() {
+            best = next;
+        } else {
+            break;
+        }
+    }
+    best
+}
+
 // ----- the segments going in --------------------------------------------------------------------
 
 struct Seg {
@@ -379,6 +399,27 @@ fn between([from, to]: [f64; 2], t: f64) -> f64 {
     if t >= 1.0 { to } else { from + (to - from) * t }
 }
 
+/// The middle of the loop of a curve that crosses itself, or comes back to where it began.
+fn loop_middle(c: &Cubic) -> Option<f64> {
+    let (from, to) = if c[0].dist(c[3]) < TOL { (0.0, 1.0) } else { self_crossing(c)? };
+    (hull_len(&sub(c, from, to)) > 2.0 * TOL).then_some(0.5 * (from + to))
+}
+
+/// The two parameters at which a curve is at one point.
+fn self_crossing(c: &Cubic) -> Option<(f64, f64)> {
+    // As a polynomial `a·t³ + b·t² + d·t + c[0]`: it is at one point at `t` and `s` when
+    // `a·(t² + t·s + s²) + b·(t + s) + d` is zero, which gives their sum and product.
+    let d = c[1].sub(c[0]).mul(3.0);
+    let b = c[2].sub(c[1]).mul(3.0).sub(d);
+    let a = c[3].sub(c[0]).sub(b).sub(d);
+    let sum = -d.cross(a) / b.cross(a);
+    let product = sum * sum + b.mul(sum).add(d).dot(a) / a.dot(a);
+    let apart = (sum * sum - 4.0 * product).sqrt();
+    let (from, to) = ((0.5 * (sum - apart)).max(0.0), (0.5 * (sum + apart)).min(1.0));
+    // No loop gives values that aren't numbers, and one outside the curve leaves its ends apart.
+    (from < to && eval(c, from).dist(eval(c, to)) < TOL).then_some((from, to))
+}
+
 /// Every segment of every item. A filled subpath left open gets its closing edge (unstroked).
 fn collect(items: &[Item]) -> Option<Vec<Seg>> {
     let mut segs = Vec::new();
@@ -392,11 +433,12 @@ fn collect(items: &[Item]) -> Option<Vec<Seg>> {
                 return;
             }
             let k = k as f64;
-            // A segment that comes back to where it began (a loop) is two, so no edge is a loop.
-            if c[0].dist(c[3]) < TOL && hull_len(&c) > 2.0 * TOL {
-                let (a, b) = split(&c, 0.5);
-                segs.push(Seg::whole(a, line, item, stroke, [k, k + 0.5], segs.len()));
-                segs.push(Seg::whole(b, line, item, stroke, [k + 0.5, k + 1.0], segs.len()));
+            // A segment that meets itself (a loop) is two, so that they are cut where they meet and no
+            // edge is a loop.
+            if let Some(m) = loop_middle(&c) {
+                let (a, b) = split(&c, m);
+                segs.push(Seg::whole(a, line, item, stroke, [k, k + m], segs.len()));
+                segs.push(Seg::whole(b, line, item, stroke, [k + m, k + 1.0], segs.len()));
             } else {
                 segs.push(Seg::whole(c, line, item, stroke, [k, k + 1.0], segs.len()));
             }
@@ -519,6 +561,11 @@ fn meet(a: &Seg, b: &Seg, care: &Care) -> Option<Vec<(f64, f64)>> {
     Some(out)
 }
 
+/// Whether all of `a` is on `b`.
+fn runs_along(a: &Cubic, b: &Cubic, b_is_line: bool) -> bool {
+    (1..=3).all(|k| nearest(b, b_is_line, eval(a, f64::from(k) / 4.0)).1 < TOL)
+}
+
 /// Whether `a` runs along `b`, closer than `along`, between the extreme ends that touch it.
 fn coincide(a: &Seg, b: &Seg, ends: &[(f64, f64)], along: f64) -> bool {
     let lo = ends.iter().map(|e| e.0).fold(f64::INFINITY, f64::min);
@@ -547,7 +594,8 @@ impl Crossings {
         self.budget -= 1;
         let (fa, fb) = (flatness(a) <= self.flat, flatness(b) <= self.flat);
         if (fa && fb) || depth >= 48 {
-            if let Some((s, t)) = seg_seg(a[0], a[3], b[0], b[3]) {
+            if let Some(hit) = seg_seg(a[0], a[3], b[0], b[3]) {
+                let (s, t) = settle(a, b, hit);
                 self.hits.push((ra.0 + s * (ra.1 - ra.0), rb.0 + t * (rb.1 - rb.0)));
             }
             return;
@@ -718,7 +766,7 @@ impl Map {
             let strokes = if s.stroke { vec![s.item] } else { Vec::new() };
             // Pieces that run along each other are one edge, stroked by all of them.
             let same = by_ends.get(&key).and_then(|list| {
-                list.iter().copied().find(|&e| (1..=3).all(|k| nearest(&edges[e].c, edges[e].line, eval(&c, f64::from(k) / 4.0)).1 < TOL))
+                list.iter().copied().find(|&e| runs_along(&c, &edges[e].c, edges[e].line) && runs_along(&edges[e].c, &c, s.line))
             });
             match same {
                 Some(e) => {

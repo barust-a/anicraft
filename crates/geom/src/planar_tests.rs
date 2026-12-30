@@ -471,3 +471,35 @@ fn brush_strokes_that_run_almost_along_each_other_merge() {
         }
     }
 }
+
+#[test]
+fn shapes_that_cross_themselves_keep_their_fills() {
+    let shape = |[x, y]: [f32; 2], curves: &[[f32; 6]]| {
+        let mut path = Path::new();
+        path.move_to(Vec2::new(x, y));
+        for &[ax, ay, bx, by, x, y] in curves {
+            path.cubic_to(Vec2::new(ax, ay), Vec2::new(bx, by), Vec2::new(x, y));
+        }
+        path.close();
+        path
+    };
+    let looped = shape([150.0, 430.0], &[[-50.0, 400.0, 400.0, 350.0, 0.0, 450.0], [450.0, 400.0, 450.0, 200.0, 450.0, 0.0]]);
+    let small = shape([10.0, 50.0], &[[60.0, 10.0, 30.0, 20.0, 10.0, 20.0], [40.0, 40.0, 0.0, 50.0, 20.0, 0.0]]);
+    // Its curves cross on nearly straight stretches that they run along at an uneven speed.
+    let uneven = shape(
+        [269.0, 4.0],
+        &[[-114.0, -6.0, 379.0, 221.0, 190.0, 11.0], [198.0, 394.0, 251.0, 99.0, 53.0, 46.0], [315.0, 360.0, -43.0, -75.0, 10.0, 108.0]],
+    );
+    // A loop starts next to where it ends, so the short piece between shares both its ends.
+    let pinched = shape([28.0, 103.0], &[[125.0, 409.0, 250.0, 43.0, 62.0, 183.0], [-24.0, 205.0, 240.0, 45.0, 128.0, 78.0]]);
+    let ink = |path, style| Item { path, fill: Some(style), fill_rule: FillRule::EvenOdd, stroke: None };
+    for items in [vec![ink(&looped, 1)], vec![ink(&small, 0), ink(&looped, 1)], vec![ink(&uneven, 1)], vec![ink(&pinched, 1)]] {
+        let merged = merge(&items).unwrap_or_else(|| panic!("{} shapes were refused", items.len()));
+        let holds = |path: &Path, at| path.contains(at, &crate::Affine::IDENTITY, FillRule::EvenOdd);
+        for at in (0..46 * 46).map(|k| Vec2::new((k % 46) as f32 * 10.0 + 4.0, (k / 46) as f32 * 10.0 + 4.0)) {
+            let drawn = items.iter().rev().find(|i| holds(i.path, at)).and_then(|i| i.fill);
+            let kept = merged.fills.iter().find(|p| holds(&p.path, at)).map(|p| p.style);
+            assert_eq!(kept, drawn, "{} shapes, at {at:?}", items.len());
+        }
+    }
+}
