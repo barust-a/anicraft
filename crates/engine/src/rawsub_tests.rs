@@ -611,6 +611,19 @@ fn turning_a_fill_or_stroke_on_again_brings_back_what_it_was() {
     run(&mut s, "element.set_stroke", json!({"on": true}));
     assert_eq!(shape(&s).stroke, was.stroke, "the same colour and weight");
 
+    // With a shape that had none, on another layer too, only the one that had a stroke gets it.
+    run(&mut s, "layer.new", json!({}));
+    run(&mut s, "draw.rect", json!({"x": 0, "y": 200, "w": 50, "h": 50, "fill": "#ff0000", "stroke": null, "object": true}));
+    run(&mut s, "edit.select_all", json!({}));
+    let strokes = |s: &Session| -> Vec<_> { s.selected_elements().iter().map(|(_, e)| if let ElementKind::Shape(sh) = &e.kind { sh.stroke.clone() } else { None }).collect() };
+    let before = strokes(&s);
+    assert!(before.len() == 2 && before.contains(&None));
+    run(&mut s, "element.set_stroke", json!({"on": false}));
+    run(&mut s, "element.set_stroke", json!({"on": true}));
+    assert_eq!(strokes(&s), before);
+    run(&mut s, "element.set_stroke", json!({"on": true, "color": "#00ff00"}));
+    assert!(!strokes(&s).contains(&None), "a colour goes to every shape");
+
     // Nothing remembered: the tool's fill colour and stroke.
     run(&mut s, "draw.rect", json!({"x": 300, "y": 0, "w": 50, "h": 50, "fill": null, "stroke": "#000000", "object": true}));
     run(&mut s, "element.set_fill", json!({"on": true}));

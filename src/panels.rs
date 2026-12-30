@@ -3650,11 +3650,18 @@ fn tool_props(app: &mut App, ui: &mut egui::Ui) {
             let mut c = rgba(st.stroke);
             // The tools that only draw a line use its colour whatever the swatch says.
             let mut none = !st.use_stroke;
-            let swatch = if ink { crate::colour::button_alpha(ui, &mut c) } else { crate::colour::button_or_none(ui, &mut c, &mut none).0 };
-            if swatch.named(tr!("Stroke colour")).on_hover_text(tr!("Stroke colour: click to pick the colour and how clear it is")).changed() {
-                if !ink {
-                    st.use_stroke = !none;
-                }
+            let (swatch, pick) = if ink {
+                let swatch = crate::colour::button_alpha(ui, &mut c);
+                let pick = swatch.changed().then_some(crate::colour::Pick::Colour);
+                (swatch, pick)
+            } else {
+                crate::colour::button_or_none(ui, &mut c, &mut none)
+            };
+            swatch.named(tr!("Stroke colour")).on_hover_text(tr!("Stroke colour: click to pick the colour and how clear it is"));
+            if !ink && pick.is_some() {
+                st.use_stroke = !none;
+            }
+            if pick == Some(crate::colour::Pick::Colour) {
                 st.stroke = Rgba::new(f32::from(c[0]) / 255.0, f32::from(c[1]) / 255.0, f32::from(c[2]) / 255.0, f32::from(c[3]) / 255.0);
             }
             if !ink {
@@ -4942,7 +4949,10 @@ mod tests {
                 app.run("edit.select_all", json!({})).expect("selected");
             } else {
                 app.tool = Tool::Rect;
+                // Between two 8-bit values, as the Eyedropper can take it.
+                app.s.style.stroke = Rgba::new(0.301, 0.4, 0.5, 1.0);
             }
+            let tool_colour = app.s.style.stroke;
             let frame = |app: &mut App, events: Vec<Event>| -> Vec<Node> {
                 let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 1200.0))), events, ..Default::default() };
                 let mut out = ctx.run_ui(input, |ui| app.frame(ui));
@@ -4983,6 +4993,7 @@ mod tests {
             assert!(used(&app), "selected: {selected}: No colour again turns it on");
             assert_eq!(swatch(&nodes).value().map(str::to_owned), colour, "selected: {selected}, object: {object}");
             assert_eq!(strokes(&app), before, "the strokes come back as they were");
+            assert_eq!(app.s.style.stroke, tool_colour, "the tool's colour is still exact");
 
             let open = click(&mut app, &swatch(&nodes));
             let nodes = click(&mut app, &labelled(&open, "No colour"));
