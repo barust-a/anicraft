@@ -495,10 +495,11 @@ fn shapes_that_cross_themselves_keep_their_fills() {
     let ink = |path, style| Item { path, fill: Some(style), fill_rule: FillRule::EvenOdd, stroke: None };
     for items in [vec![ink(&looped, 1)], vec![ink(&small, 0), ink(&looped, 1)], vec![ink(&uneven, 1)], vec![ink(&pinched, 1)]] {
         let merged = merge(&items).unwrap_or_else(|| panic!("{} shapes were refused", items.len()));
-        let holds = |path: &Path, at| path.contains(at, &crate::Affine::IDENTITY, FillRule::EvenOdd);
+        let holds = |path: &Path, at, rule| path.contains(at, &crate::Affine::IDENTITY, rule);
         for at in (0..46 * 46).map(|k| Vec2::new((k % 46) as f32 * 10.0 + 4.0, (k / 46) as f32 * 10.0 + 4.0)) {
-            let drawn = items.iter().rev().find(|i| holds(i.path, at)).and_then(|i| i.fill);
-            let kept = merged.fills.iter().find(|p| holds(&p.path, at)).map(|p| p.style);
+            let drawn = items.iter().rev().find(|i| holds(i.path, at, i.fill_rule)).and_then(|i| i.fill);
+            // A merged shape is painted with the default rule.
+            let kept = merged.fills.iter().find(|p| holds(&p.path, at, FillRule::NonZero)).map(|p| p.style);
             assert_eq!(kept, drawn, "{} shapes, at {at:?}", items.len());
         }
     }
