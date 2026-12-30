@@ -7,6 +7,10 @@
   object, and Break Apart then did nothing to it. Such strokes now merge like any other. A shape
   whose outline crosses itself keeps all of its fill when it merges.
 
+## 0.4.1 (2026-12-30)
+
+* **Linux RPM packages use the installed local ArtCraft repository signing key** (#1159). Installing a release `.rpm` now configures `artcraft.repo` to point `gpgkey` at `/etc/pki/rpm-gpg/RPM-GPG-KEY-artcraft` (matching ArtCraft Launcher) and re-verifies the local key file before publishing the repository or refreshing dnf metadata.
+
 ## 0.4.0 (2026-12-29)
 
 * **Absent Tools colours are marked with a red slash** (#1045). When the fill or stroke is
