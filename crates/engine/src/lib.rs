@@ -583,11 +583,11 @@ impl PaintMemory {
         }
         self.fills.insert(id, fill);
     }
-    pub(crate) fn remember_stroke(&mut self, id: ElementId, stroke: anicraft_doc::Stroke) {
-        if self.strokes.len() >= Self::MAX {
+    /// Called once before a command turns off up to `count` strokes, so that it keeps them all.
+    pub(crate) fn make_room_for_strokes(&mut self, count: usize) {
+        if self.strokes.len() + count > Self::MAX {
             self.strokes.clear();
         }
-        self.strokes.insert(id, stroke);
     }
 }
 
