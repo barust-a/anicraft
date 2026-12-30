@@ -1309,15 +1309,19 @@ fn trace_bitmap(s: &mut Session, p: &Value) -> Result<Value> {
 fn released_members(kind: &ElementKind, library: &[Arc<Symbol>]) -> Option<Vec<Element>> {
     match kind {
         ElementKind::Group { .. } => Some(kind.group_members().iter().map(|e| (**e).clone()).collect()),
-        ElementKind::Symbol { symbol, .. } => Some(library.iter().find(|x| x.id == *symbol)?.timeline.layers.iter().rev().flat_map(|layer| released_from_layer(layer)).collect()),
+        ElementKind::Symbol { symbol, .. } => {
+            let timeline = &library.iter().find(|x| x.id == *symbol)?.timeline;
+            Some((0..timeline.layers.len()).rev().flat_map(|index| released_from_layer(timeline, index)).collect())
+        }
         _ => None,
     }
 }
 
 /// A layer's first frame. The shapes of a mask, guide or hidden layer were not part of the picture:
 /// they come out as drawing objects, so they don't cut it.
-fn released_from_layer(layer: &Layer) -> Vec<Element> {
-    let drawn = layer.visible && !matches!(layer.kind, LayerKind::Mask | LayerKind::Guide);
+fn released_from_layer(timeline: &Timeline, index: usize) -> Vec<Element> {
+    let Some(layer) = timeline.layers.get(index) else { return Vec::new() };
+    let drawn = layer.visible && !timeline.hidden_by_folder(index) && !matches!(layer.kind, LayerKind::Mask | LayerKind::Guide);
     let mut released: Vec<Element> = layer.keyframes.first().map(|k| k.elements.iter().map(|e| (**e).clone()).collect()).unwrap_or_default();
     for e in released.iter_mut().filter(|_| !drawn) {
         if let ElementKind::Shape(sh) = &mut e.kind {
