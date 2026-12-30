@@ -432,11 +432,23 @@ pub fn step(app: &mut App, forward: bool) {
         return;
     }
     let to = if forward { (app.tabs.active + 1) % n } else { (app.tabs.active + n - 1) % n };
-    let had_pen_path = app.pen.is_some();
-    // A dropped Pen path is said instead of the tab's name.
-    if activate(app, to) && !(had_pen_path && crate::tool_colour::refusal_shown(app)) {
-        app.status_ok(tr!("{name} ({number} of {count})", name = active_name(app), number = to + 1, count = n));
+    saying_a_dropped_pen_path(app, |app| {
+        if activate(app, to) {
+            app.status_ok(tr!("{name} ({number} of {count})", name = active_name(app), number = to + 1, count = n));
+        }
+    });
+}
+
+/// Shows another document through `change`. When that drops the Pen path, the status bar says so
+/// instead of what `change` reports, unless that is an error.
+fn saying_a_dropped_pen_path<T>(app: &mut App, change: impl FnOnce(&mut App) -> T) -> T {
+    let drops = crate::pathtools::leaving_drops_path(app);
+    let result = change(app);
+    let failed = app.status.as_ref().is_some_and(|s| s.error);
+    if drops && app.pen.is_none() && !failed {
+        app.status_err(crate::tool_colour::no_stroke_text());
     }
+    result
 }
 
 /// Commands that bring a document: each opens in a tab of its own.
@@ -498,6 +510,10 @@ fn gives_way(app: &App) -> bool {
 /// When the command fails, the tab made for it goes again and the document that was shown is
 /// back.
 pub fn open(app: &mut App, id: &str, params: Value) -> Option<Value> {
+    saying_a_dropped_pen_path(app, |app| open_in_a_tab(app, id, params))
+}
+
+fn open_in_a_tab(app: &mut App, id: &str, params: Value) -> Option<Value> {
     if crate::array_panel::blocked(app) {
         return None;
     }

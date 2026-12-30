@@ -457,7 +457,7 @@ pub fn commit_pen(app: &mut App, closed: bool) {
     if pen.knots.len() < 2 {
         return;
     }
-    if pen.extends.is_none() && !crate::tool_colour::pen_path_shows(app, closed) {
+    if !finishes(app, &pen, closed) {
         app.status_err(crate::tool_colour::pen_kept_text(app.s.style.use_fill));
         app.pen = Some(pen);
         return;
@@ -472,6 +472,16 @@ pub fn commit_pen(app: &mut App, closed: bool) {
             app.draw("draw.path", json!({"d": pen.to_svg(closed)}));
         }
     }
+}
+
+/// Whether a Pen path can be finished: it has a colour to show in, or goes on a path that is there.
+fn finishes(app: &App, pen: &PenPath, closed: bool) -> bool {
+    pen.extends.is_some() || crate::tool_colour::pen_path_shows(app, closed)
+}
+
+/// Whether leaving the Pen path would drop points that nobody took back.
+pub fn leaving_drops_path(app: &App) -> bool {
+    app.pen.as_ref().is_some_and(|pen| pen.knots.len() >= 2 && !finishes(app, pen, false))
 }
 
 /// Leaves the Pen path as it is: finished, or dropped when it has no colour to show in.

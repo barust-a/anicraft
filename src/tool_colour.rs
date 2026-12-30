@@ -82,6 +82,7 @@ mod tests {
     use super::*;
     use anicraft_engine::geom::Vec2;
     use egui::{Event, Modifiers, PointerButton, Pos2, Rect, vec2};
+    use serde_json::json;
 
     struct Stage {
         ctx: egui::Context,
@@ -246,19 +247,30 @@ mod tests {
 
     /// Ctrl+Tab with an open Pen path says that it was dropped; else it says the tab's name.
     #[test]
-    fn the_next_tab_says_that_a_pen_path_was_dropped() {
+    fn another_document_says_that_a_pen_path_was_dropped() {
+        let file = std::env::temp_dir().join(format!("anicraft-pen-dropped-{}.anicraft", std::process::id()));
+        let file = file.to_str().expect("a path");
+        let next_tab: fn(&mut App, &str) = |app, _| crate::tabs::step(app, true);
+        let new_document: fn(&mut App, &str) = |app, _| drop(crate::tabs::open(app, "file.new", json!({})));
+        let open_file: fn(&mut App, &str) = |app, path| drop(crate::tabs::open(app, "file.open", json!({"path": path})));
         for use_stroke in [true, false] {
             let mut stage = Stage::new(Tool::Pen, true, use_stroke);
             let app = &mut stage.app;
-            crate::tabs::open(app, "file.new", serde_json::json!({}));
-            app.s.style.use_stroke = use_stroke;
-            let knots = [(10.0, 10.0), (90.0, 20.0)].map(|(x, y)| [Vec2::new(x, y); 3]).to_vec();
-            app.pen = Some(crate::pathtools::PenPath { knots, ..Default::default() });
-            crate::tabs::step(app, true);
-            assert_eq!((app.tabs.len(), app.pen.is_none()), (2, true), "the other tab is shown");
-            assert_eq!(refusal_shown(app), !use_stroke, "stroke {use_stroke}");
-            crate::tabs::step(app, true);
-            assert!(app.status.is_some() && !refusal_shown(app), "with no path the name is shown");
+            crate::tabs::open(app, "file.new", json!({}));
+            app.run("file.save_as", json!({"path": file, "confirm": true})).expect("saved");
+            // The open that fails is last: its error stays in the status bar.
+            for (change, path, fails) in [(next_tab, "", false), (new_document, "", false), (open_file, file, false), (open_file, "/no/such.anicraft", true)] {
+                app.s.style.use_stroke = use_stroke;
+                let knots = [(10.0, 10.0), (90.0, 20.0)].map(|(x, y)| [Vec2::new(x, y); 3]).to_vec();
+                app.pen = Some(crate::pathtools::PenPath { knots, ..Default::default() });
+                change(app, path);
+                assert!(app.pen.is_none(), "another document was shown");
+                assert_eq!(refusal_shown(app), !use_stroke && !fails, "stroke {use_stroke}, {path}: {:?}", app.status.as_ref().map(|s| &s.text));
+                assert_eq!(app.status.as_ref().is_some_and(|s| s.error), !use_stroke || fails);
+                change(app, path);
+                assert!(app.status.is_some() && !refusal_shown(app), "with no path the change is said");
+            }
         }
+        std::fs::remove_file(file).expect("removed");
     }
 }

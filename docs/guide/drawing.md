@@ -209,7 +209,8 @@ The **Pen** (**P**) draws precise Bézier curves. Click to place corner points, 
 out smooth handles (**Alt** moves one handle on its own). A dashed line shows the segment your
 next click would add. Hold **Shift** to keep a new point, or a handle, on steps of 45°. Click
 the first point to close the shape; **Enter**, **Esc** or a double-click finishes an open
-line. **Backspace** takes back the last point.
+line. **Backspace** takes back the last point. A line needs a stroke colour to be finished: with
+**No colour**, **Esc** drops it.
 
 A small mark beside the pointer tells you what a click will do.
 
