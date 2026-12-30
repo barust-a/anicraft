@@ -15,13 +15,15 @@ pub(crate) fn fill_only(tool: Tool) -> bool {
 }
 
 /// Whether the active tool has no colour to draw with, said in the status bar. With one, an
-/// earlier refusal still in the status bar goes.
+/// earlier refusal still in the status bar goes, unless it is about the Pen path in hand.
 pub(crate) fn refuses(app: &mut App) -> bool {
     if let Some(why) = missing_colour(app) {
         app.status_err(why);
         return true;
     }
-    clear_refusal(app);
+    if app.pen.is_none() {
+        clear_refusal(app);
+    }
     false
 }
 
@@ -183,6 +185,25 @@ mod tests {
             crate::pathtools::commit_pen(app, closed);
             assert!(app.pen.is_none() && app.s.visible_elements().len() > drawn, "{case}: drawn with a stroke colour");
             assert!(!refusal_shown(app), "{case}: the message is gone");
+        }
+    }
+
+    /// Clicking the last point of a Pen path finishes it with a stroke colour; without one, the
+    /// path stays in hand and the status bar goes on saying why.
+    #[test]
+    fn clicking_the_last_point_of_a_pen_path_says_why_it_stays() {
+        for use_stroke in [true, false] {
+            let mut stage = Stage::new(Tool::Pen, true, use_stroke);
+            let start = stage.app.stage_cache.canvas.center();
+            for at in [start, start + vec2(60.0, 20.0), start + vec2(60.0, 20.0)] {
+                stage.time += 1.0;
+                stage.frame(vec![Event::PointerMoved(at)]);
+                stage.button(at, true);
+                stage.button(at, false);
+            }
+            stage.frame(Vec::new());
+            assert_eq!(stage.app.pen.is_none(), use_stroke, "stroke {use_stroke}: finished");
+            assert_eq!(refusal_shown(&stage.app), !use_stroke, "stroke {use_stroke}: said why");
         }
     }
 
