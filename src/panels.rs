@@ -226,7 +226,7 @@ fn tool_swatches(app: &mut App, ui: &mut egui::Ui) {
                 None => false,
             }
         } else {
-            crate::colour::popup_for(ui, &resp, resp.id.with("colour_popup"), &mut c, true, Some(&mut none))
+            crate::colour::popup_for(ui, &resp, resp.id.with("colour_popup"), &mut c, true, Some(&mut none)).is_some()
         };
         if picked {
             // No Colour toggled says which; a colour picked turns the colour back on.
@@ -1649,20 +1649,23 @@ fn selection_props(app: &mut App, ui: &mut egui::Ui, e: &anicraft_engine::doc::E
             let mut sc = rgba(held.map_or(app.s.style.stroke, |s| s.color));
             let mut sw = held.map_or(app.s.style.stroke_width, |s| s.width);
             row(ui, tr!("Stroke"), |ui| {
-                let (mut none, was) = (stroke.is_none(), sc);
-                let r = crate::colour::button_or_none(ui, &mut sc, &mut none);
+                let mut none = stroke.is_none();
+                let (r, pick) = crate::colour::button_or_none(ui, &mut sc, &mut none);
                 if let Some(h) = crate::colour::hovered_swatch(ui.ctx(), &r).filter(|_| stroke.is_some()) {
                     app.preview_paint(PaintPreview::Stroke(with_alpha(h, f32::from(sc[3]) / 255.0)));
                 }
-                if r.named(tr!("Stroke colour")).on_hover_text(tr!("Stroke colour: click to pick the colour and how clear it is")).changed() {
-                    if none != stroke.is_none() && sc == was {
-                        // No Colour, chosen or left again: the stroke comes back as it was.
+                r.named(tr!("Stroke colour")).on_hover_text(tr!("Stroke colour: click to pick the colour and how clear it is"));
+                match pick {
+                    // Chosen again, each stroke comes back as it was.
+                    Some(crate::colour::Pick::NoColour) => {
                         app.run("element.set_stroke", json!({"on": !none}));
-                    } else {
+                    }
+                    Some(crate::colour::Pick::Colour) => {
                         let color = crate::colour::to_hex(sc, true);
                         let edit = if stroke.is_some() { json!({"color": color}) } else { json!({"on": true, "color": color}) };
                         live(app, tr_noop!("Stroke colour"), "element.set_stroke", edit);
                     }
+                    None => {}
                 }
                 // On/off like the fill, so the width can stop at a hairline: dragging it all the
                 // way down lands on 0.1 instead of removing the stroke (#393). A width already
@@ -3647,7 +3650,7 @@ fn tool_props(app: &mut App, ui: &mut egui::Ui) {
             let mut c = rgba(st.stroke);
             // The tools that only draw a line use its colour whatever the swatch says.
             let mut none = !st.use_stroke;
-            let swatch = if ink { crate::colour::button_alpha(ui, &mut c) } else { crate::colour::button_or_none(ui, &mut c, &mut none) };
+            let swatch = if ink { crate::colour::button_alpha(ui, &mut c) } else { crate::colour::button_or_none(ui, &mut c, &mut none).0 };
             if swatch.named(tr!("Stroke colour")).on_hover_text(tr!("Stroke colour: click to pick the colour and how clear it is")).changed() {
                 if !ink {
                     st.use_stroke = !none;
@@ -4932,8 +4935,10 @@ mod tests {
             let mut app = App::with_context(&ctx, Session::default(), Some(std::path::PathBuf::from("unused.png")));
             app.show_panel(crate::dock::Panel::Properties);
             if selected {
-                let shape = json!({"x": 40.0, "y": 40.0, "w": 80.0, "h": 60.0, "fill": "#336699", "stroke": "#cc0000", "stroke_width": 6, "object": object});
-                app.run("draw.rect", shape).expect("a rectangle");
+                for (x, stroke) in [(40.0, "#00ff00"), (240.0, "#cc0000")] {
+                    let shape = json!({"x": x, "y": 40.0, "w": 80.0, "h": 60.0, "fill": "#336699", "stroke": stroke, "stroke_width": 6, "object": object});
+                    app.run("draw.rect", shape).expect("a rectangle");
+                }
                 app.run("edit.select_all", json!({})).expect("selected");
             } else {
                 app.tool = Tool::Rect;
@@ -4944,14 +4949,16 @@ mod tests {
                 out.textures_delta.clear();
                 out.platform_output.accesskit_update.map(|u| u.nodes.into_iter().map(|(_, n)| n).collect()).unwrap_or_default()
             };
-            let click = |app: &mut App, node: &Node| {
-                let b = node.bounds().expect("on screen");
-                let pos = Pos2::new(((b.x0 + b.x1) * 0.5) as f32, ((b.y0 + b.y1) * 0.5) as f32);
+            let click_at = |app: &mut App, pos: Pos2| {
                 frame(app, vec![Event::PointerMoved(pos)]);
                 for pressed in [true, false] {
                     frame(app, vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }]);
                 }
                 (0..4).map(|_| frame(app, vec![])).last().unwrap_or_default()
+            };
+            let click = |app: &mut App, node: &Node| {
+                let b = node.bounds().expect("on screen");
+                click_at(app, Pos2::new(((b.x0 + b.x1) * 0.5) as f32, ((b.y0 + b.y1) * 0.5) as f32))
             };
             // (The Tools panel's swatch has no value.)
             let swatch = |nodes: &[Node]| {
@@ -4975,7 +4982,17 @@ mod tests {
             let nodes = click(&mut app, &labelled(&open, "No colour"));
             assert!(used(&app), "selected: {selected}: No colour again turns it on");
             assert_eq!(swatch(&nodes).value().map(str::to_owned), colour, "selected: {selected}, object: {object}");
-            assert_eq!(strokes(&app), before, "the stroke comes back as it was");
+            assert_eq!(strokes(&app), before, "the strokes come back as they were");
+
+            let open = click(&mut app, &swatch(&nodes));
+            let nodes = click(&mut app, &labelled(&open, "No colour"));
+            let open = click(&mut app, &swatch(&nodes));
+            let grid = open.iter().find(|n| n.label().is_some_and(|label| label.starts_with("Colour swatches"))).and_then(|n| n.bounds()).expect("the swatches");
+            click_at(&mut app, crate::colour::green_swatch(grid));
+            assert!(used(&app), "selected: {selected}: a colour turns the stroke on");
+            let green = Rgba::new(0.0, 1.0, 0.0, 1.0);
+            let colours: Vec<Rgba> = if selected { strokes(&app).iter().map(|stroke| stroke.color).collect() } else { vec![app.s.style.stroke] };
+            assert!(colours.iter().all(|colour| *colour == green), "object: {object}: every stroke takes the colour, the one that had it too: {colours:?}");
         }
     }
 
