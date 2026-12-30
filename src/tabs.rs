@@ -432,7 +432,9 @@ pub fn step(app: &mut App, forward: bool) {
         return;
     }
     let to = if forward { (app.tabs.active + 1) % n } else { (app.tabs.active + n - 1) % n };
-    if activate(app, to) {
+    let had_pen_path = app.pen.is_some();
+    // A dropped Pen path is said instead of the tab's name.
+    if activate(app, to) && !(had_pen_path && crate::tool_colour::refusal_shown(app)) {
         app.status_ok(tr!("{name} ({number} of {count})", name = active_name(app), number = to + 1, count = n));
     }
 }

@@ -458,10 +458,11 @@ pub fn commit_pen(app: &mut App, closed: bool) {
         return;
     }
     if pen.extends.is_none() && !crate::tool_colour::pen_path_shows(app, closed) {
-        app.status_err(crate::tool_colour::pen_kept_text());
+        app.status_err(crate::tool_colour::pen_kept_text(app.s.style.use_fill));
         app.pen = Some(pen);
         return;
     }
+    crate::tool_colour::clear_refusal(app);
     match pen.extends {
         // The object stays selected: its points go on showing under the Pen.
         Some((id, at_start)) => {

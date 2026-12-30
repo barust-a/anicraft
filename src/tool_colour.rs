@@ -21,10 +21,21 @@ pub(crate) fn refuses(app: &mut App) -> bool {
         app.status_err(why);
         return true;
     }
-    if app.status.as_ref().is_some_and(|s| s.error && [no_fill_text(), no_stroke_text()].contains(&s.text.as_str())) {
+    clear_refusal(app);
+    false
+}
+
+/// Whether the status bar says that a swatch without a colour kept something from being drawn.
+pub(crate) fn refusal_shown(app: &App) -> bool {
+    let refusals = [no_fill_text(), no_stroke_text(), pen_kept_text(false), pen_kept_text(true)];
+    app.status.as_ref().is_some_and(|s| s.error && refusals.contains(&s.text.as_str()))
+}
+
+/// Takes an earlier refusal out of the status bar, and no other message.
+pub(crate) fn clear_refusal(app: &mut App) {
+    if refusal_shown(app) {
         app.status = None;
     }
-    false
 }
 
 fn missing_colour(app: &App) -> Option<&'static str> {
@@ -54,9 +65,14 @@ pub(crate) fn pen_path_shows(app: &App, closed: bool) -> bool {
     app.s.style.use_stroke || (closed && app.s.style.use_fill)
 }
 
-/// What the Pen says when it keeps a path that would not show.
-pub(crate) fn pen_kept_text() -> &'static str {
-    tr!("The path has no stroke colour, so it isn't finished yet. Pick a colour in the Stroke swatch or close the path; Backspace removes its points.")
+/// What the Pen says when it keeps a path that would not show. Closing it helps only with a
+/// fill to show.
+pub(crate) fn pen_kept_text(has_fill: bool) -> &'static str {
+    if has_fill {
+        tr!("The path has no stroke colour, so it isn't finished yet. Pick a colour in the Stroke swatch or close the path; Backspace removes its points.")
+    } else {
+        tr!("The path has no colour to show in, so it isn't finished yet. Pick a colour in the Stroke swatch, or in the Fill swatch and close the path; Backspace removes its points.")
+    }
 }
 
 #[cfg(test)]
@@ -166,6 +182,7 @@ mod tests {
             app.s.style.use_stroke = true;
             crate::pathtools::commit_pen(app, closed);
             assert!(app.pen.is_none() && app.s.visible_elements().len() > drawn, "{case}: drawn with a stroke colour");
+            assert!(!refusal_shown(app), "{case}: the message is gone");
         }
     }
 
@@ -203,6 +220,24 @@ mod tests {
                 assert_eq!(stage.app.s.visible_elements().len() > drawn, use_stroke, "{case}: drawn");
                 assert_eq!(stage.refused(), !use_stroke, "{case}: said why");
             }
+        }
+    }
+
+    /// Ctrl+Tab with an open Pen path says that it was dropped; else it says the tab's name.
+    #[test]
+    fn the_next_tab_says_that_a_pen_path_was_dropped() {
+        for use_stroke in [true, false] {
+            let mut stage = Stage::new(Tool::Pen, true, use_stroke);
+            let app = &mut stage.app;
+            crate::tabs::open(app, "file.new", serde_json::json!({}));
+            app.s.style.use_stroke = use_stroke;
+            let knots = [(10.0, 10.0), (90.0, 20.0)].map(|(x, y)| [Vec2::new(x, y); 3]).to_vec();
+            app.pen = Some(crate::pathtools::PenPath { knots, ..Default::default() });
+            crate::tabs::step(app, true);
+            assert_eq!((app.tabs.len(), app.pen.is_none()), (2, true), "the other tab is shown");
+            assert_eq!(refusal_shown(app), !use_stroke, "stroke {use_stroke}");
+            crate::tabs::step(app, true);
+            assert!(app.status.is_some() && !refusal_shown(app), "with no path the name is shown");
         }
     }
 }

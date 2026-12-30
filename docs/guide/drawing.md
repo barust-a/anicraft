@@ -338,8 +338,8 @@ width. The Pencil and the Line tool only draw lines, so they show no fill.
 With the stroke set to **No colour**, the tools that only draw a line (Line, Pencil, Paint Brush
 and Ink Bottle) draw nothing and the status bar says why; with **No fill**, so do the Brush, the
 Paint Bucket and the Lasso's fill modes. An open Pen path without a stroke colour isn't finished by
-**Enter** until you pick one or close the path; **Escape** or another tool drops it. Picking a
-colour turns the stroke or the fill back on.
+**Enter** until you pick one, or close the path with a fill colour set; **Escape** or another tool
+drops it. Picking a colour turns the stroke or the fill back on.
 
 Click any colour swatch to open the colour picker. Along its top are the colour and its
 **hex**; they show the swatch under the pointer as you move over the palette, so you can read
