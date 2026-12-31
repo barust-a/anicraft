@@ -434,7 +434,7 @@ fn start_skips_a_playing_sound_and_stop_cuts_it() {
 fn scenes_play_in_order_guides_are_silent_and_missing_sounds_are_skipped() {
     let mut d = doc_with(&[(0, 3, with(SoundSync::Event, 1, false))], vec![ramp_sound(7, 100)]);
     let first = d.scenes[0].clone();
-    d.scenes.insert(0, Arc::new(Scene { name: "Intro".into(), timeline: first.timeline.clone(), guides: Vec::new() }));
+    d.scenes.insert(0, Arc::new(Scene { name: "Intro".into(), timeline: first.timeline.clone(), guides: Vec::new(), uid: crate::next_scene_uid() }));
     assert_eq!(spans(&voices(&d, 8000)), vec![(VoiceKind::Event, 0, 100), (VoiceKind::Event, 3000, 3100)]);
     Arc::make_mut(&mut d.timeline_mut(0).layers[0]).kind = LayerKind::Guide;
     assert_eq!(voices(&d, 8000).len(), 1, "guide layers are not exported, so not heard");
@@ -447,7 +447,7 @@ fn scenes_play_in_order_guides_are_silent_and_missing_sounds_are_skipped() {
 fn a_scene_s_voices_stop_where_the_scene_does_and_the_next_scene_has_its_own() {
     let mut d = doc_with(&[(0, 3, with(SoundSync::Event, 1, false))], vec![ramp_sound(7, 100)]);
     let first = d.scenes[0].clone();
-    d.scenes.push(Arc::new(Scene { name: "Next".into(), timeline: first.timeline.clone(), guides: Vec::new() }));
+    d.scenes.push(Arc::new(Scene { name: "Next".into(), timeline: first.timeline.clone(), guides: Vec::new(), uid: crate::next_scene_uid() }));
     let fps = d.stage.fps;
     let second_at = frame_start(u64::from(d.scene_start(1)), fps, 8000);
     assert!(second_at > 0, "the second scene starts after the first");

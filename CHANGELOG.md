@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+* **Import Image Sequence** (#999, backlog P-037). Choosing a numbered picture in **File ›
+  Import › Import to Stage…** or **File › Import › Import Image Sequence…** searches its folder
+  on a background thread and asks whether to **Import entire sequence**, **Import from this
+  image**, **Import only this image**, or **Cancel**, with an **Only import sequentially
+  numbered images** check box (on by default for consecutive +1 numbering; off to include
+  skipped numbers), live counts and first/last file names, and immediate progress and Cancel
+  while searching and reading. `file.import_image_sequence` also accepts `start` (`"first"` or
+  `"picked"`) and `gaps` (default `false`; `true` to import across gaps, counting and reporting
+  missing numbers) with `path`. One import takes at most 2000 pictures, 1 GB of decoded
+  pictures and the room left on the timeline, and says what it left out; a run whose picture
+  files together exceed 512 MB is refused instead. An import read ahead is applied only to the
+  scene it was asked in, and is refused once that scene is gone or was made again. Open menus now close
+  before the system file picker opens.
 * **Brush strokes and fills no longer turn into objects by chance** (#1122, #1123). With Object
   Drawing off, a stroke that crossed an older one almost along its edge could be kept as an
   object, and Break Apart then did nothing to it. Such strokes now merge like any other. A shape
