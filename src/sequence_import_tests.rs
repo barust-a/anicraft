@@ -389,3 +389,68 @@ fn enter_answers_only_once_the_question_is_shown_and_not_from_the_check_box() {
     let _ = frame_with(&ctx, &mut app, press(Key::Enter));
     assert!(!sequence_import::is_asking(&app), "Enter imports the entire sequence");
 }
+
+fn tree(ctx: &egui::Context, app: &mut App) -> egui::accesskit::TreeUpdate {
+    frame_with(ctx, app, vec![]).platform_output.accesskit_update.unwrap()
+}
+
+fn node(tree: &egui::accesskit::TreeUpdate, role: egui::accesskit::Role, name: &str) -> Option<egui::accesskit::NodeId> {
+    tree.nodes.iter().find(|(_, n)| n.role() == role && n.label() == Some(name)).map(|(id, _)| *id)
+}
+
+fn request(action: Action, target_node: egui::accesskit::NodeId) -> Vec<Event> {
+    vec![Event::AccessKitActionRequest(ActionRequest { action, target_tree: TreeId::ROOT, target_node, data: None })]
+}
+
+/// Each answer is a button named by its label, and Enter on a focused one gives that answer
+/// instead of the default (the entire sequence).
+#[test]
+fn enter_on_a_focused_answer_button_gives_that_answer() {
+    use egui::accesskit::Role;
+    let d = temp_dir("focused-answer");
+    for n in 1..=3 {
+        png(&d.0, &format!("f{n}.png"), n);
+    }
+    let (ctx, mut app) = new_app();
+    let layers = app.s.timeline().layers.len();
+    pick_via_dialog(&ctx, &mut app, "file.import", &d.0.join("f2.png"));
+    assert!(until(&ctx, &mut app, sequence_import::is_asking), "reaches Ask");
+    ctx.enable_accesskit();
+    frames(&ctx, &mut app, 2);
+    let shown = tree(&ctx, &mut app);
+    for name in ["Import entire sequence", "Import from this image", "Import only this image"] {
+        assert!(node(&shown, Role::Button, name).is_some(), "{name} is a button");
+    }
+    let cancel = node(&shown, Role::Button, "Cancel").expect("Cancel is a button");
+    let _ = frame_with(&ctx, &mut app, request(Action::Focus, cancel));
+    let _ = frame_with(&ctx, &mut app, vec![Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
+    frames(&ctx, &mut app, 2);
+    assert!(app.sequence_import.is_none(), "Enter on Cancel closes the window");
+    assert_eq!(app.s.timeline().layers.len(), layers, "and imports nothing");
+    assert!(!app.s.can_undo());
+}
+
+/// While a thread searches or reads, the window names its busy mark or its bar, and pressing
+/// Cancel asks the thread to stop, says so, and cannot be pressed again.
+#[test]
+fn a_running_phase_names_its_progress_and_cancel_stops_it() {
+    use egui::accesskit::Role;
+    for (reading, progress) in [(false, "Searching the folder for numbered pictures…"), (true, "Pictures read")] {
+        let (ctx, mut app) = new_app();
+        let control = sequence_import::hold(&mut app, reading);
+        ctx.enable_accesskit();
+        frames(&ctx, &mut app, 3);
+        let shown = tree(&ctx, &mut app);
+        assert!(node(&shown, Role::ProgressIndicator, progress).is_some(), "{progress} names the progress");
+        let cancel = node(&shown, Role::Button, "Cancel").expect("Cancel is a button");
+        assert!(!control.cancelled());
+        let _ = frame_with(&ctx, &mut app, request(Action::Click, cancel));
+        frames(&ctx, &mut app, 2);
+        assert!(control.cancelled(), "Cancel asks the thread to stop ({progress})");
+        let shown = tree(&ctx, &mut app);
+        let stopping = shown.nodes.iter().any(|(_, n)| n.value() == Some("Stopping…") || n.label() == Some("Stopping…"));
+        assert!(stopping, "the window says it is stopping ({progress})");
+        let again = shown.nodes.iter().find(|(_, n)| n.role() == Role::Button && n.label() == Some("Cancel")).map(|(_, n)| n.is_disabled());
+        assert_eq!(again, Some(true), "Cancel is off while stopping ({progress})");
+    }
+}
