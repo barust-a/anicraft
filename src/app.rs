@@ -1605,6 +1605,10 @@ impl App {
         if p.ui_scale != self.prefs.ui_scale {
             p.commit_scale();
         }
+        if p.stage_renderer != self.prefs.stage_renderer {
+            // The session's freeze mark follows the stage it runs (#1166).
+            crate::startup::stage_changed(crate::gpu_stage::wanted(p.stage_renderer) == prefs::StageRenderer::Gpu && crate::gpu_stage::AVAILABLE);
+        }
         self.prefs = p;
         self.apply_prefs(ctx);
         self.save_prefs();
@@ -5500,6 +5504,10 @@ impl eframe::App for App {
         // Every open document (ADR 0112): unsaved work nobody decided about is kept for the
         // next start.
         let clean = self.allow_close || self.shot.is_some();
+        // A window closing to open again after a lost surface is not a clean end (ADR 0092): its
+        // session keeps the graphics marker (#1166).
+        #[cfg(not(target_arch = "wasm32"))]
+        let reopening = self.reopen_after_surface_stall.is_some();
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(files) = self.reopen_after_surface_stall.take() {
             crate::tabs::finish_graphics_checkpoints(self);
@@ -5518,6 +5526,14 @@ impl eframe::App for App {
         }
         #[cfg(not(target_arch = "wasm32"))]
         crate::remote::finish(self);
+        // Reaching this hook is an orderly end, whatever the unsaved work decided: the marker goes
+        // (#1166). A freeze, a crash or a kill never gets here, so it keeps the marker. A panic
+        // unwinding through the window does not disarm either (`panicking`). A reopen keeps it.
+        // On macOS a quit ends in this hook, so this is where that marker is removed.
+        #[cfg(not(target_arch = "wasm32"))]
+        if !reopening && !std::thread::panicking() {
+            crate::startup::disarm_session();
+        }
         // Last, and once: macOS has no code path after `run_native`, so a clean quit is finished
         // here. Elsewhere `main`'s return path calls the same hook, which by then is a no-op.
         #[cfg(not(target_arch = "wasm32"))]
@@ -5851,7 +5867,12 @@ impl App {
         // A native close on a clean document can become a guarded close after this pass's edits.
         if native_close && !close_guarded && !self.allow_close {
             crate::ink::flush(self);
-            self.guard_native_close(&ctx);
+            // Nothing holds the close back: it is accepted, and recorded as such so the session
+            // ends cleanly without relying on `run_native` returning (macOS does not). This is the
+            // last check of the frame, so a document made dirty earlier in it is still guarded.
+            if !self.guard_native_close(&ctx) {
+                self.allow_close = true;
+            }
         }
         if self.tabs.quitting() {
             // Take the dirty-tab snapshot only after the pass's document edits.

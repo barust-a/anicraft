@@ -6,10 +6,13 @@
 
 use crate::a11y::Named;
 use crate::app::App;
+use crate::interface::EditorUi as _;
 use crate::theme::{FORM_LABEL_DIALOG, T, TARGET, Type, form_row, text};
 use anicraft_engine::EngineError;
 use anicraft_engine::cmds_sequence::{self, Prepared, Run};
 use anicraft_engine::publish::Control;
+use craft::ui::contract::{Props as _, Show as _};
+use craft::ui::display::Spinner;
 use egui::Key;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -290,6 +293,20 @@ fn choice_summary(files: &[PathBuf], missing: u64, run: &Run, from_picked: bool,
     }
 }
 
+/// Cancel for a phase that runs on a thread, and "Stopping…" once it was pressed. Whether to stop
+/// (the button, or Esc).
+fn cancel_row(ui: &mut egui::Ui, cancelling: bool, tip: &str) -> bool {
+    ui.horizontal(|ui| {
+        let stop = ui.add_enabled(!cancelling, crate::interface::Action::new(tr!("Cancel")).min_size(egui::vec2(96.0, TARGET))).on_hover_text(tip).clicked()
+            || ui.input(|i| i.key_pressed(Key::Escape));
+        if cancelling {
+            ui.caption(text(Type::Caption, tr!("Stopping…")).color(T.text_dim));
+        }
+        stop
+    })
+    .inner
+}
+
 pub fn window(app: &mut App, ctx: &egui::Context) {
     // The Enter that chose the file may still be down when the question first shows: it answers nothing.
     let was_asking = matches!(app.sequence_import.as_ref().map(|d| &d.phase), Some(Phase::Ask { .. }));
@@ -307,26 +324,22 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     let shown = crate::windows::new(ctx, title).id(egui::Id::unique("sequence_import")).open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, -60.0]).show(ctx, |ui| {
         ui.set_min_width(480.0);
         ui.set_max_width(560.0);
-        ui.label(text(Type::Body, name.as_str()).strong());
+        ui.caption(text(Type::Body, name.as_str()).strong());
         match &mut d.phase {
             Phase::Searching { control, .. } => {
                 let cancelling = control.cancelled();
                 ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(text(Type::Body, tr!("Searching the folder for numbered pictures…")));
+                    let searching = tr!("Searching the folder for numbered pictures…");
+                    // The busy mark keeps the square the row always gave it, so the sentence stays where it was.
+                    let (id, slot) = ui.allocate_space(egui::Vec2::splat(ui.spacing().interact_size.y));
+                    Spinner::new().label(searching).id(id).show_at(ui, slot);
+                    ui.caption(text(Type::Body, searching));
                 });
                 ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if ui.add_enabled(!cancelling, egui::Button::new(tr!("Cancel")).min_size(egui::vec2(96.0, TARGET))).on_hover_text(tr!("Stop searching the folder. The document stays as it is")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
-                        stop = true;
-                    }
-                    if cancelling {
-                        ui.label(text(Type::Caption, tr!("Stopping…")).color(T.text_dim));
-                    }
-                });
+                stop |= cancel_row(ui, cancelling, tr!("Stop searching the folder. The document stays as it is"));
             }
             Phase::Ask { run, strict } => {
-                ui.label(text(Type::Body, tr!("This picture looks like part of a numbered image sequence.")).color(T.text_dim));
+                ui.caption(text(Type::Body, tr!("This picture looks like part of a numbered image sequence.")).color(T.text_dim));
                 ui.add_space(4.0);
                 let on_box = crate::theme::checkbox(ui, strict, tr!("Only import sequentially numbered images"))
                     .on_hover_text(tr!("On: only consecutive numbers around this image (+1). Off: include numbered images across gaps (such as 10, 20, 30)."))
@@ -348,7 +361,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                 });
                 if entire_n > limit || from_n > limit {
                     ui.add_space(4.0);
-                    ui.label(
+                    ui.caption(
                         text(
                             Type::Caption,
                             trn!(
@@ -363,20 +376,20 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                 ui.add_space(8.0);
                 ui.horizontal_wrapped(|ui| {
                     let entire_btn = if can_entire {
-                        egui::Button::new(text(Type::Body, tr!("Import entire sequence")).strong().color(T.on_fill)).fill(T.accent).min_size(egui::vec2(0.0, TARGET))
+                        crate::interface::Action::new(text(Type::Body, tr!("Import entire sequence")).strong().color(T.on_fill)).fill(T.accent).min_size(egui::vec2(0.0, TARGET))
                     } else {
-                        egui::Button::new(tr!("Import entire sequence")).min_size(egui::vec2(0.0, TARGET))
+                        crate::interface::Action::new(tr!("Import entire sequence")).min_size(egui::vec2(0.0, TARGET))
                     };
                     if ui.add_enabled(can_entire, entire_btn).on_disabled_hover_text(tr!("Fewer than 2 images match this choice.")).clicked() {
                         chosen = Some(Answer::Entire);
                     }
-                    if ui.add_enabled(can_from, egui::Button::new(tr!("Import from this image")).min_size(egui::vec2(0.0, TARGET))).on_disabled_hover_text(tr!("Fewer than 2 images match this choice.")).clicked() {
+                    if ui.add_enabled(can_from, crate::interface::Action::new(tr!("Import from this image")).min_size(egui::vec2(0.0, TARGET))).on_disabled_hover_text(tr!("Fewer than 2 images match this choice.")).clicked() {
                         chosen = Some(Answer::FromPicked);
                     }
-                    if ui.add(egui::Button::new(tr!("Import only this image")).min_size(egui::vec2(0.0, TARGET))).clicked() {
+                    if ui.add(crate::interface::Action::new(tr!("Import only this image")).min_size(egui::vec2(0.0, TARGET))).clicked() {
                         chosen = Some(Answer::OnlyThis);
                     }
-                    if ui.add(egui::Button::new(tr!("Cancel")).min_size(egui::vec2(96.0, TARGET))).clicked() {
+                    if ui.add(crate::interface::Action::new(tr!("Cancel")).min_size(egui::vec2(96.0, TARGET))).clicked() {
                         chosen = Some(Answer::Cancel);
                     }
                 });
@@ -389,23 +402,18 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                 }
                 ui.add_space(2.0);
                 let hint = if can_entire { tr!("Enter imports the entire sequence · Esc cancels") } else { tr!("Esc cancels") };
-                ui.label(text(Type::Caption, hint).color(T.text_dim));
+                ui.caption(text(Type::Caption, hint).color(T.text_dim));
             }
             Phase::Reading { control, .. } => {
                 let (done, total) = control.progress();
                 let frac = if total > 0 { (done as f32 / total as f32).clamp(0.0, 1.0) } else { 0.0 };
                 let cancelling = control.cancelled();
-                ui.label(text(Type::Body, tr!("Reading the pictures. The document changes when it is done.")));
+                ui.caption(text(Type::Body, tr!("Reading the pictures. The document changes when it is done.")));
+                // Craft's Progress is a thin track with no text: this bar, a control high with the count inside it,
+                // stays egui's until the shared one can draw it (craft-libs #13372).
                 ui.add(egui::ProgressBar::new(frac).desired_width(ui.available_width()).text(text(Type::DataSmall, format!("{done} / {total}")))).named(tr!("Pictures read"));
                 ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if ui.add_enabled(!cancelling, egui::Button::new(tr!("Cancel")).min_size(egui::vec2(96.0, TARGET))).on_hover_text(tr!("Stop reading the pictures. The document stays as it is")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
-                        stop = true;
-                    }
-                    if cancelling {
-                        ui.label(text(Type::Caption, tr!("Stopping…")).color(T.text_dim));
-                    }
-                });
+                stop |= cancel_row(ui, cancelling, tr!("Stop reading the pictures. The document stays as it is"));
             }
         }
     });
@@ -425,6 +433,24 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
         cancel(app);
         ctx.request_repaint();
     }
+}
+
+/// Holds the window in a phase whose thread never finishes (searching, or reading), for tests of
+/// what the window shows meanwhile. Returns the thread's control.
+#[cfg(test)]
+pub(crate) fn hold(app: &mut App, reading: bool) -> Arc<Control> {
+    let control = Arc::new(Control::default());
+    let phase = if reading {
+        let (tx, done) = channel();
+        std::mem::forget(tx);
+        Phase::Reading { params: json!({}), control: control.clone(), done }
+    } else {
+        let (tx, done) = channel();
+        std::mem::forget(tx);
+        Phase::Searching { control: control.clone(), done }
+    };
+    app.sequence_import = Some(SequenceImport { path: PathBuf::from("walk_004.png"), origin: Origin::Sequence, phase, tab: app.tabs.active_id(), doc_origin: app.s.origin });
+    control
 }
 
 #[cfg(test)]
