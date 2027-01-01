@@ -289,11 +289,17 @@ fn a_blank_first_keyframe_of_an_armature_holds_no_pose() {
     let members = |frame: u32| evaluate_layer_elements(s.timeline().layer(rig).unwrap(), frame).map_or(0, |(_, e)| e.len());
     assert_eq!((members(0), members(5)), (0, 4), "the new member joins the poses only");
 
+    // The last bone's removal, and one that leaves the armature a bone: what it frees goes to a layer
+    // with the same blank keyframe and the artwork where it was.
     for frame in [0, 5, 12] {
-        let (mut s, b1, _) = moved_to_frame_6();
-        s.set_frame(frame);
-        run(&mut s, "bone.remove", json!({"bone": b1}));
-        let shown = |frame: u32| s.timeline().layers.iter().filter_map(|l| evaluate_layer_elements(l, frame)).flat_map(|(_, e)| e.to_vec()).filter(|e| [ROOT, ARM, HAND].contains(&e.id.0)).count();
-        assert_eq!((shown(0), shown(5)), (0, 3), "removed at frame {}: the artwork stays where it was", frame + 1);
+        for (last, freed) in [(true, vec![ROOT, ARM, HAND]), (false, vec![HAND])] {
+            let (mut s, b1, b2) = moved_to_frame_6();
+            s.set_frame(frame);
+            let out = run(&mut s, "bone.remove", json!({"bone": if last { b1 } else { b2 }}));
+            assert_eq!(out["armature_removed"], last);
+            let layer = s.timeline().layers.iter().find(|l| out["layer"] == l.id.0).unwrap();
+            let keys: Vec<_> = layer.keyframes.iter().map(|k| (k.start, k.duration, k.elements.iter().map(|e| e.id.0).collect::<Vec<_>>())).collect();
+            assert_eq!(keys, [(0, 5, vec![]), (5, 20, freed)], "bone removed at frame {}", frame + 1);
+        }
     }
 }
