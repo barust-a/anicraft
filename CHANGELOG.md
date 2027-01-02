@@ -15,6 +15,8 @@
   files together exceed 512 MB is refused instead. An import read ahead is applied only to the
   scene it was asked in, and is refused once that scene is gone or was made again. Open menus now close
   before the system file picker opens.
+* **Moving the first keyframe leaves a blank one on frame 1** (#1105). Dragging the keyframe on
+  frame 1 to the right left empty cells before it, with no keyframe to draw on.
 * **A session that froze the computer on a Mac with an AMD card starts safer next time** (#1166,
   mitigation; not yet confirmed on the reported Mac). While AniCraft runs on the Metal window with the
   stage on the graphics card, a small marker in the `Logs` folder is held. A normal close removes
@@ -23,8 +25,13 @@
   the status bar, and leaves Preferences as they are. `ANICRAFT_STAGE_RENDERER=gpu` and
   `--renderer` / `ANICRAFT_RENDERER` still choose. Screenshot runs and other graphics setups are
   unchanged. See *The whole computer froze while AniCraft was open* in the guide.
-* **Moving the first keyframe leaves a blank one on frame 1** (#1105). Dragging the keyframe on
-  frame 1 to the right left empty cells before it, with no keyframe to draw on.
+* **Graphic symbols on an armature layer: Looping, First frame and Swap Symbol** (#696). Selecting
+  a symbol instance that is part of an armature now shows **Symbol** (**Swap…**) in Properties and,
+  for graphic symbols, **Looping** and **First frame** (`element.set_loop` — on every pose
+  keyframe, or from the playhead with `keyframe: true` — and `element.swap_symbol` now edit the
+  member in place in one undo step, keeping poses and bone bindings intact). Graphic-symbol members
+  also play continuously across pose keyframes that share their looping instead of resetting their
+  frame offset at each pose.
 
 ## 0.4.1 (2026-12-30)
 
