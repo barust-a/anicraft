@@ -1,5 +1,5 @@
 use super::*;
-use crate::{ColorEffect, Easing, Keyframe, Symbol, SymbolId, SymbolKind, Tween, TweenKind};
+use crate::{ColorEffect, Easing, Keyframe, LoopMode, Symbol, SymbolId, SymbolKind, Tween, TweenKind};
 
 fn shape_el(id: u64, x: f32) -> Element {
     Element {
@@ -1413,4 +1413,50 @@ fn a_fade_run_does_not_continue_across_a_group() {
     assert!(groups[0] == groups[1] && groups[2] == groups[3] && groups[4] == groups[5], "{groups:?}");
     assert!(groups[0] != groups[2] && groups[2] != groups[4] && groups[0] != groups[4], "{groups:?}");
     assert_eq!(list.groups.len(), 3, "{:?}", list.groups);
+}
+
+/// An armature layer of `members` graphics with a pose key on each of `keys` frames.
+fn posed_graphics(members: u64, keys: u32, mode: LoopMode) -> Document {
+    let mut d = Document::default();
+    let symbol = SymbolId(1);
+    let mut inner = Layer::new(LayerId(900), "frames");
+    inner.keyframes = (0..6).map(|f| {
+        let mut k = Keyframe::new(f, 1);
+        k.elements.push(Arc::new(shape_el(1000 + u64::from(f), 0.0)));
+        Arc::new(k)
+    }).collect();
+    d.library.push(Arc::new(Symbol { id: symbol, name: "Part".into(), kind: SymbolKind::Graphic, linkage: None, scale_grid_kept: None, scale_grid: None, timeline: Timeline { layers: vec![Arc::new(inner)] } }));
+    let kind = ElementKind::Symbol { symbol, loop_mode: mode, first_frame: 0, blend: crate::BlendMode::Normal, filters: Vec::new(), events: Vec::new(), pivot: None };
+    let els: Vec<Arc<Element>> = (0..members).map(|i| Arc::new(Element { id: ElementId(10 + i), name: String::new(), transform: Affine::translate(i as f32, 0.0), color: ColorEffect::default(), kind: kind.clone() })).collect();
+    let layer = layer0(&mut d);
+    layer.kind = LayerKind::Armature;
+    layer.keyframes = (0..keys).map(|f| {
+        let mut k = Keyframe::new(f, 1);
+        k.elements = els.clone();
+        Arc::new(k)
+    }).collect();
+    d
+}
+
+#[test]
+fn a_looping_run_across_pose_keys_is_found_however_the_keys_order_their_members() {
+    let symbol = SymbolId(1);
+    let mut d = posed_graphics(4, 9, LoopMode::Loop);
+    for (i, k) in layer0(&mut d).keyframes.iter_mut().enumerate() {
+        // Another order in every key, and member 12 missing from key 3.
+        let els = &mut Arc::make_mut(k).elements;
+        els.rotate_left(i % 4);
+        if i % 2 == 1 {
+            els.reverse();
+        }
+        if i == 3 {
+            els.retain(|e| e.id != ElementId(12));
+        }
+    }
+    let layer = &d.timeline(0).layers[0];
+    for id in [10, 11, 13] {
+        assert_eq!(graphic_start(layer, 8, 8, ElementId(id), symbol), 0, "member {id} runs from the first key");
+    }
+    assert_eq!(graphic_start(layer, 8, 8, ElementId(12), symbol), 4, "a run starts after the key that lacks the member");
+    assert_eq!(graphic_start(layer, 8, 8, ElementId(99), symbol), 8, "no such member");
 }

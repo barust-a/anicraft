@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* **Raw shapes that come out of a symbol with Break Apart merge at once** (#1129) with the raw
+  shapes they touch, as those of a group already did. Before, they merged only after being moved.
 * **Import Image Sequence** (#999, backlog P-037). Choosing a numbered picture in **File ›
   Import › Import to Stage…** or **File › Import › Import Image Sequence…** searches its folder
   on a background thread and asks whether to **Import entire sequence**, **Import from this
@@ -23,8 +25,13 @@
   the status bar, and leaves Preferences as they are. `ANICRAFT_STAGE_RENDERER=gpu` and
   `--renderer` / `ANICRAFT_RENDERER` still choose. Screenshot runs and other graphics setups are
   unchanged. See *The whole computer froze while AniCraft was open* in the guide.
-* **Raw shapes that come out of a symbol with Break Apart merge at once** (#1129) with the raw
-  shapes they touch, as those of a group already did. Before, they merged only after being moved.
+* **Graphic symbols on an armature layer: Looping, First frame and Swap Symbol** (#696). Selecting
+  a symbol instance that is part of an armature now shows **Symbol** (**Swap…**) in Properties and,
+  for graphic symbols, **Looping** and **First frame** (`element.set_loop` — on every pose
+  keyframe, or from the playhead with `keyframe: true` — and `element.swap_symbol` now edit the
+  member in place in one undo step, keeping poses and bone bindings intact). Graphic-symbol members
+  also play continuously across pose keyframes that share their looping instead of resetting their
+  frame offset at each pose.
 
 ## 0.4.1 (2026-12-30)
 
