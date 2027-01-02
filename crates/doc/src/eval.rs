@@ -870,6 +870,42 @@ pub fn instance_start(layer: &Layer, frame: u32, id: ElementId, symbol: SymbolId
     start
 }
 
+/// The frame a graphic symbol instance counts its offset from: on an armature layer (ADR 0084)
+/// consecutive pose keyframes that share the member's symbol, looping and first frame run on
+/// from the first of them instead of resetting at each pose keyframe, while a keyframe whose
+/// looping or first frame changed starts a new run there; elsewhere it is the covering keyframe's
+/// start (`kf_start`).
+pub fn graphic_start(layer: &Layer, frame: u32, kf_start: u32, id: ElementId, symbol: SymbolId) -> u32 {
+    if layer.kind != LayerKind::Armature {
+        return kf_start;
+    }
+    let Some(mut i) = layer.keyframe_index_at(frame) else { return kf_start };
+    // A pose keyframe lists the members in the order of the one before it, so a member is looked
+    // for where the last key had it: each key of the walk below costs one comparison, and only a
+    // reordered list is searched. (Evaluated for every member on every frame.)
+    let key = |k: &crate::Keyframe, at: usize| {
+        let at = if k.elements.get(at).is_some_and(|e| e.id == id) { at } else { k.elements.iter().position(|e| e.id == id)? };
+        match k.elements.get(at)?.kind {
+            ElementKind::Symbol { symbol: s, loop_mode, first_frame, .. } if s == symbol => Some((at, (loop_mode, first_frame))),
+            _ => None,
+        }
+    };
+    let Some((mut at, want)) = layer.keyframes.get(i).and_then(|k| key(k, 0)) else { return kf_start };
+    let mut start = layer.keyframes.get(i).map_or(kf_start, |k| k.start);
+    while let Some(prev) = i.checked_sub(1).and_then(|p| layer.keyframes.get(p)) {
+        if prev.end() != start {
+            break;
+        }
+        match key(prev, at) {
+            Some((found, had)) if had == want => at = found,
+            _ => break,
+        }
+        start = prev.start;
+        i -= 1;
+    }
+    start
+}
+
 /// Most lines of a guide layer that are looked at when joining them into one path.
 const MAX_GUIDE_LINES: usize = 512;
 
@@ -1311,7 +1347,7 @@ fn eval_element(doc: &Document, cx: &Ctx<'_>, lc: &LayerCtx<'_>, el: &Element, o
             let len = sym.timeline.frame_count();
             let local = match (sym.kind, &child) {
                 // A graphic keeps step with this timeline: loop mode and first frame apply.
-                (SymbolKind::Graphic, _) => loop_mode.local_frame(frame.saturating_sub(kf_start), *first_frame, len),
+                (SymbolKind::Graphic, _) => loop_mode.local_frame(frame.saturating_sub(graphic_start(layer, frame, kf_start, el.id, *symbol)), *first_frame, len),
                 // In the player, movie clips and buttons are where it has them.
                 (SymbolKind::MovieClip, Some(c)) => c.state.clip_frame(&c.path, len),
                 (SymbolKind::Button, Some(c)) => c.state.button_frame(&c.path, len),

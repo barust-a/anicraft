@@ -23,6 +23,13 @@
   the status bar, and leaves Preferences as they are. `ANICRAFT_STAGE_RENDERER=gpu` and
   `--renderer` / `ANICRAFT_RENDERER` still choose. Screenshot runs and other graphics setups are
   unchanged. See *The whole computer froze while AniCraft was open* in the guide.
+* **Graphic symbols on an armature layer: Looping, First frame and Swap Symbol** (#696). Selecting
+  a symbol instance that is part of an armature now shows **Symbol** (**Swap…**) in Properties and,
+  for graphic symbols, **Looping** and **First frame** (`element.set_loop` — on every pose
+  keyframe, or from the playhead with `keyframe: true` — and `element.swap_symbol` now edit the
+  member in place in one undo step, keeping poses and bone bindings intact). Graphic-symbol members
+  also play continuously across pose keyframes that share their looping instead of resetting their
+  frame offset at each pose.
 
 ## 0.4.1 (2026-12-30)
 
